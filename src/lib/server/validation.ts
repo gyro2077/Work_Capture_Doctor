@@ -1,0 +1,56 @@
+import { z } from 'zod';
+import { AppError } from './errors';
+
+export const MAX_FILE_SIZE = 25 * 1024 * 1024;
+
+export const noteSchema = z.object({
+  title: z.string().trim().min(1, 'Title is required.').max(200, 'Title is too long.'),
+  content: z.string().trim().min(1, 'Content is required.').max(1_000_000, 'Content is too long.'),
+}).strict();
+
+export const uploadFieldsSchema = z.object({
+  title: z.string().trim().max(200).optional(),
+  category: z.enum(['image', 'file']).optional(),
+});
+
+export function sanitizeFilename(input: string): string {
+  const basename = input.replace(/\\/g, '/').split('/').pop() ?? '';
+  const cleaned = basename
+    .normalize('NFKC')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[<>:"/\\|?*]/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+/, '')
+    .replace(/[. ]+$/, '')
+    .trim();
+  const safe = cleaned || 'untitled-file';
+  if (safe.length <= 180) return safe;
+  const dot = safe.lastIndexOf('.');
+  const extension = dot > 0 && safe.length - dot <= 16 ? safe.slice(dot) : '';
+  return `${safe.slice(0, 180 - extension.length)}${extension}`;
+}
+
+export function slugifyTitle(input: string): string {
+  const value = input
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  return value || 'note';
+}
+
+export function assertFileSize(size: number): void {
+  if (size === 0) throw new AppError('FILE_EMPTY', 'The selected file is empty.', 400);
+  if (size > MAX_FILE_SIZE) throw new AppError('FILE_TOO_LARGE', 'The maximum file size is 25 MB.', 413);
+}
+
+export function isAllowedEmail(actual: string, allowed: string): boolean {
+  return actual.trim().toLowerCase() === allowed.trim().toLowerCase();
+}
+
+export function formatNoteFilename(title: string, date = new Date()): string {
+  const stamp = date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  return `${slugifyTitle(title)}-${stamp}.md`;
+}

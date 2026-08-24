@@ -1,0 +1,29 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const errors: Record<string, string> = {
+  AUTH_STATE_INVALID: 'The sign-in request expired. Please try again.',
+  AUTH_FAILED: 'Google authorization could not be completed.',
+  AUTH_FORBIDDEN: 'This Google account is not authorized.',
+  DRIVE_NOT_CONNECTED: 'Offline Drive access was not granted. Please authorize again.',
+};
+const errorCode = Astro.url.searchParams.get('error') ?? '';
+const errorMessage = errors[errorCode];
+---
+
+<Layout title="Sign in · Work Capture">
+  <main class="login-page">
+    <section class="login-card">
+      <span class="login-mark" aria-hidden="true">W</span>
+      <p class="eyebrow">AUTHORIZED STORAGE</p>
+      <h1>Work Capture</h1>
+      <p class="login-copy">Store authorized files and notes in Google Drive.</p>
+      {errorMessage && <div class="login-error" role="alert">{errorMessage}</div>}
+      <a class="button button-google" href="/api/auth/google/start">
+        <span class="google-g" aria-hidden="true">G</span>
+        Continue with Google
+      </a>
+      <p class="privacy-note">Only the configured Google account can access this portal.</p>
+    </section>
+  </main>
+</Layout>

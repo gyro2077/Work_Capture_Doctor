@@ -1,0 +1,44 @@
+export type ErrorCode =
+  | 'AUTH_REQUIRED'
+  | 'AUTH_FORBIDDEN'
+  | 'AUTH_STATE_INVALID'
+  | 'AUTH_FAILED'
+  | 'DRIVE_NOT_CONNECTED'
+  | 'DRIVE_ERROR'
+  | 'FILE_REQUIRED'
+  | 'FILE_EMPTY'
+  | 'FILE_TOO_LARGE'
+  | 'FILE_TYPE_REQUIRED'
+  | 'INVALID_INPUT'
+  | 'CSRF_REJECTED'
+  | 'INTERNAL_ERROR';
+
+export class AppError extends Error {
+  constructor(
+    public readonly code: ErrorCode,
+    message: string,
+    public readonly status = 400,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'AppError';
+  }
+}
+
+export function toAppError(error: unknown): AppError {
+  if (error instanceof AppError) return error;
+  return new AppError('INTERNAL_ERROR', 'An unexpected error occurred.', 500, { cause: error });
+}
+
+export function errorResponse(error: unknown): Response {
+  const appError = toAppError(error);
+  return Response.json(
+    { ok: false, error: { code: appError.code, message: appError.message } },
+    { status: appError.status },
+  );
+}
+
+export function sanitizedErrorDetails(error: unknown): { errorCode: string; errorMessage: string } {
+  const appError = toAppError(error);
+  return { errorCode: appError.code, errorMessage: appError.message };
+}

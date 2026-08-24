@@ -1,0 +1,33 @@
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">W</span>
+    <div>
+      <a href="/" class="brand-name">Work Capture</a>
+      <p>Authorized storage portal</p>
+    </div>
+  </div>
+  <div class="header-actions">
+    <div class="drive-status" id="drive-status" aria-live="polite">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span><strong>Google Drive</strong><small>Checking…</small></span>
+    </div>
+    <form method="POST" action="/api/auth/logout">
+      <button class="button button-ghost button-small" type="submit">Sign out</button>
+    </form>
+  </div>
+</header>
+
+<script>
+  import { apiRequest } from '../lib/client/api';
+
+  const status = document.querySelector<HTMLElement>('#drive-status');
+  const label = status?.querySelector('small');
+  try {
+    const result = await apiRequest<{ connected: boolean; email: string }>('/api/drive/status');
+    status?.classList.toggle('connected', result.connected);
+    if (label) label.textContent = result.connected ? `Connected · ${result.email}` : 'Not connected';
+  } catch {
+    status?.classList.remove('connected');
+    if (label) label.textContent = 'Not connected';
+  }
+</script>

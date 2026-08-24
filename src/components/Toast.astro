@@ -1,0 +1,13 @@
+<div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+<script>
+  const region = document.querySelector<HTMLElement>('#toast-region');
+  window.addEventListener('work-capture:toast', ((event: CustomEvent<{ message: string; kind: string }>) => {
+    if (!region) return;
+    const toast = document.createElement('div');
+    toast.className = `toast ${event.detail.kind === 'error' ? 'toast-error' : 'toast-success'}`;
+    toast.textContent = event.detail.message;
+    region.append(toast);
+    window.setTimeout(() => toast.remove(), 4200);
+  }) as EventListener);
+</script>

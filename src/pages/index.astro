@@ -1,0 +1,31 @@
+---
+import Header from '../components/Header.astro';
+import NoteForm from '../components/NoteForm.astro';
+import PasteImage from '../components/PasteImage.astro';
+import RecentFiles from '../components/RecentFiles.astro';
+import Toast from '../components/Toast.astro';
+import UploadForm from '../components/UploadForm.astro';
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout title="Work Capture · Dashboard">
+  <div class="app-shell">
+    <Header />
+    <main class="dashboard">
+      <div class="page-intro">
+        <div>
+          <p class="eyebrow">CAPTURE WORK</p>
+          <h1>Send it safely to Drive.</h1>
+          <p>Store authorized notes, images, and files without leaving a local copy in the app.</p>
+        </div>
+      </div>
+      <div class="dashboard-grid">
+        <NoteForm />
+        <UploadForm />
+        <PasteImage />
+        <RecentFiles />
+      </div>
+    </main>
+  </div>
+  <Toast />
+</Layout>

@@ -1,0 +1,89 @@
+<section class="card card-wide" aria-labelledby="recent-heading">
+  <div class="card-heading recent-heading">
+    <div class="heading-group">
+      <span class="card-icon recent-icon" aria-hidden="true">↻</span>
+      <div>
+        <h2 id="recent-heading">Recent</h2>
+        <p>Your 50 most recent captures.</p>
+      </div>
+    </div>
+    <button class="button button-ghost button-small" id="recent-refresh" type="button">Refresh</button>
+  </div>
+  <div id="recent-loading" class="empty-state">Loading recent captures…</div>
+  <div id="recent-empty" class="empty-state" hidden>No captures yet. Add a note or upload a file.</div>
+  <ul id="recent-list" class="recent-list" aria-live="polite"></ul>
+</section>
+
+<script>
+  import { apiRequest, showToast } from '../lib/client/api';
+
+  interface Capture {
+    id: string;
+    type: 'note' | 'image' | 'file';
+    title: string;
+    filename: string;
+    mimeType: string;
+    size: number;
+    webViewLink: string | null;
+    createdAt: string;
+  }
+
+  const list = document.querySelector<HTMLUListElement>('#recent-list');
+  const loading = document.querySelector<HTMLElement>('#recent-loading');
+  const empty = document.querySelector<HTMLElement>('#recent-empty');
+  const refresh = document.querySelector<HTMLButtonElement>('#recent-refresh');
+
+  const formatSize = (size: number) => size < 1024
+    ? `${size} B`
+    : size < 1024 * 1024
+      ? `${(size / 1024).toFixed(1)} KB`
+      : `${(size / 1024 / 1024).toFixed(1)} MB`;
+
+  function render(files: Capture[]) {
+    if (!list) return;
+    list.replaceChildren();
+    empty?.toggleAttribute('hidden', files.length > 0);
+    for (const file of files) {
+      const item = document.createElement('li');
+      item.className = 'recent-item';
+      const icon = document.createElement('span');
+      icon.className = `capture-icon capture-${file.type}`;
+      icon.textContent = file.type === 'note' ? 'Aa' : file.type === 'image' ? '▧' : '▤';
+      const details = document.createElement('span');
+      details.className = 'capture-details';
+      const title = document.createElement('strong');
+      title.textContent = file.title;
+      const info = document.createElement('small');
+      info.textContent = `${file.mimeType} · ${formatSize(file.size)} · ${new Date(file.createdAt).toLocaleString()}`;
+      details.append(title, info);
+      item.append(icon, details);
+      if (file.webViewLink) {
+        const link = document.createElement('a');
+        link.className = 'drive-link';
+        link.href = file.webViewLink;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'Open in Drive ↗';
+        item.append(link);
+      }
+      list.append(item);
+    }
+  }
+
+  async function load() {
+    if (refresh) refresh.disabled = true;
+    try {
+      const result = await apiRequest<{ ok: true; files: Capture[] }>('/api/files');
+      render(result.files);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Recent files could not be loaded.', 'error');
+    } finally {
+      loading?.setAttribute('hidden', '');
+      if (refresh) refresh.disabled = false;
+    }
+  }
+
+  refresh?.addEventListener('click', load);
+  window.addEventListener('work-capture:refresh', load);
+  void load();
+</script>

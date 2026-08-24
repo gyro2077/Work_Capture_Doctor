@@ -1,0 +1,11 @@
+node_modules
+dist
+.astro
+.env
+.env.*
+!.env.example
+data/*.db
+data/*.db-*
+.git
+coverage
+*.log

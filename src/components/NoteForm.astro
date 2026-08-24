@@ -1,0 +1,55 @@
+<section class="card" aria-labelledby="note-heading">
+  <div class="card-heading">
+    <span class="card-icon note-icon" aria-hidden="true">Aa</span>
+    <div>
+      <h2 id="note-heading">Note</h2>
+      <p>Save a Markdown note directly to Drive.</p>
+    </div>
+  </div>
+  <form id="note-form" class="stack">
+    <label>
+      <span>Title</span>
+      <input name="title" type="text" maxlength="200" autocomplete="off" required placeholder="Meeting summary" />
+    </label>
+    <label>
+      <span>Content</span>
+      <textarea name="content" rows="8" maxlength="1000000" required placeholder="Write your note…"></textarea>
+    </label>
+    <div class="form-footer">
+      <span class="inline-status" id="note-status" aria-live="polite"></span>
+      <button class="button button-primary" type="submit">Save to Drive</button>
+    </div>
+  </form>
+</section>
+
+<script>
+  import { apiRequest, refreshRecentFiles, showToast } from '../lib/client/api';
+
+  const form = document.querySelector<HTMLFormElement>('#note-form');
+  const status = document.querySelector<HTMLElement>('#note-status');
+  const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    if (button) button.disabled = true;
+    if (status) status.textContent = 'Saving…';
+    try {
+      await apiRequest('/api/note', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: data.get('title'), content: data.get('content') }),
+      });
+      form.reset();
+      if (status) status.textContent = 'Saved ✓';
+      showToast('Note saved to Google Drive.');
+      refreshRecentFiles();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The note could not be saved.';
+      if (status) status.textContent = 'Error';
+      showToast(message, 'error');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+</script>

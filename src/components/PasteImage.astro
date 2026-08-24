@@ -1,0 +1,98 @@
+<section class="card" aria-labelledby="paste-heading">
+  <div class="card-heading">
+    <span class="card-icon paste-icon" aria-hidden="true">▣</span>
+    <div>
+      <h2 id="paste-heading">Paste image</h2>
+      <p>Paste only an image you explicitly copied.</p>
+    </div>
+  </div>
+  <div class="stack">
+    <div class="paste-zone" id="paste-zone" tabindex="0">
+      <div id="paste-placeholder">
+        <span class="paste-symbol" aria-hidden="true">⌘</span>
+        <strong>Paste an image here</strong>
+        <span>Focus this area and press <kbd>Ctrl</kbd> + <kbd>V</kbd></span>
+      </div>
+      <img id="paste-preview" alt="Pasted image preview" hidden />
+    </div>
+    <div class="file-summary" id="paste-summary" hidden>
+      <span class="file-badge image-badge" aria-hidden="true">IMG</span>
+      <span><strong id="paste-name"></strong><small id="paste-meta"></small></span>
+    </div>
+    <div class="progress-track" id="paste-progress" hidden><span></span></div>
+    <div class="form-footer">
+      <button class="button button-ghost" id="paste-clear" type="button" hidden>Clear</button>
+      <button class="button button-primary" id="paste-upload" type="button" disabled>Upload to Drive</button>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { apiRequest, refreshRecentFiles, showToast } from '../lib/client/api';
+
+  const zone = document.querySelector<HTMLElement>('#paste-zone');
+  const placeholder = document.querySelector<HTMLElement>('#paste-placeholder');
+  const preview = document.querySelector<HTMLImageElement>('#paste-preview');
+  const summary = document.querySelector<HTMLElement>('#paste-summary');
+  const name = document.querySelector<HTMLElement>('#paste-name');
+  const meta = document.querySelector<HTMLElement>('#paste-meta');
+  const clear = document.querySelector<HTMLButtonElement>('#paste-clear');
+  const upload = document.querySelector<HTMLButtonElement>('#paste-upload');
+  const progress = document.querySelector<HTMLElement>('#paste-progress');
+  let selectedFile: File | null = null;
+  let previewUrl: string | null = null;
+
+  function reset() {
+    selectedFile = null;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    preview?.setAttribute('hidden', '');
+    placeholder?.removeAttribute('hidden');
+    summary?.setAttribute('hidden', '');
+    clear?.setAttribute('hidden', '');
+    if (upload) upload.disabled = true;
+  }
+
+  zone?.addEventListener('click', () => zone.focus());
+  zone?.addEventListener('paste', (event) => {
+    const item = Array.from(event.clipboardData?.items ?? []).find((candidate) => candidate.type.startsWith('image/'));
+    const blob = item?.getAsFile();
+    if (!blob) {
+      showToast('The clipboard does not contain an image.', 'error');
+      return;
+    }
+    event.preventDefault();
+    reset();
+    const extension = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
+    selectedFile = new File([blob], `pasted-image-${Date.now()}.${extension}`, { type: blob.type });
+    previewUrl = URL.createObjectURL(selectedFile);
+    if (preview) { preview.src = previewUrl; preview.removeAttribute('hidden'); }
+    placeholder?.setAttribute('hidden', '');
+    summary?.removeAttribute('hidden');
+    clear?.removeAttribute('hidden');
+    if (name) name.textContent = selectedFile.name;
+    if (meta) meta.textContent = `${selectedFile.type} · ${(selectedFile.size / 1024).toFixed(1)} KB`;
+    if (upload) upload.disabled = false;
+  });
+
+  clear?.addEventListener('click', reset);
+  upload?.addEventListener('click', async () => {
+    if (!selectedFile) return;
+    const body = new FormData();
+    body.set('file', selectedFile);
+    body.set('category', 'image');
+    upload.disabled = true;
+    progress?.removeAttribute('hidden');
+    try {
+      await apiRequest('/api/upload', { method: 'POST', body });
+      reset();
+      showToast('Pasted image uploaded to Google Drive.');
+      refreshRecentFiles();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'The image could not be uploaded.', 'error');
+      upload.disabled = false;
+    } finally {
+      progress?.setAttribute('hidden', '');
+    }
+  });
+</script>

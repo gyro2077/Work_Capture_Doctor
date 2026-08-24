@@ -1,0 +1,93 @@
+<section class="card" aria-labelledby="upload-heading">
+  <div class="card-heading">
+    <span class="card-icon upload-icon" aria-hidden="true">↑</span>
+    <div>
+      <h2 id="upload-heading">Upload</h2>
+      <p>Images, PDFs, Office files, and more. Up to 25 MB.</p>
+    </div>
+  </div>
+  <form id="upload-form" class="stack">
+    <label class="drop-zone" id="upload-drop-zone">
+      <input id="upload-file" name="file" type="file" required />
+      <span class="drop-symbol" aria-hidden="true">＋</span>
+      <strong>Drop a file here</strong>
+      <span>or <u>choose a file</u></span>
+    </label>
+    <div class="file-summary" id="upload-summary" hidden>
+      <span class="file-badge" aria-hidden="true">FILE</span>
+      <span><strong id="upload-name"></strong><small id="upload-meta"></small></span>
+    </div>
+    <div class="progress-track" id="upload-progress" hidden><span></span></div>
+    <div class="form-footer">
+      <span class="inline-status" id="upload-status" aria-live="polite"></span>
+      <button class="button button-primary" type="submit" disabled>Upload to Drive</button>
+    </div>
+  </form>
+</section>
+
+<script>
+  import { apiRequest, refreshRecentFiles, showToast } from '../lib/client/api';
+
+  const form = document.querySelector<HTMLFormElement>('#upload-form');
+  const input = document.querySelector<HTMLInputElement>('#upload-file');
+  const zone = document.querySelector<HTMLElement>('#upload-drop-zone');
+  const summary = document.querySelector<HTMLElement>('#upload-summary');
+  const name = document.querySelector<HTMLElement>('#upload-name');
+  const meta = document.querySelector<HTMLElement>('#upload-meta');
+  const progress = document.querySelector<HTMLElement>('#upload-progress');
+  const status = document.querySelector<HTMLElement>('#upload-status');
+  const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  let selectedFile: File | null = null;
+
+  const sizeLabel = (size: number) => size < 1024 * 1024
+    ? `${(size / 1024).toFixed(1)} KB`
+    : `${(size / 1024 / 1024).toFixed(1)} MB`;
+
+  function selectFile(file: File | null) {
+    selectedFile = file;
+    if (!file) {
+      summary?.setAttribute('hidden', '');
+      if (button) button.disabled = true;
+      return;
+    }
+    summary?.removeAttribute('hidden');
+    if (name) name.textContent = file.name;
+    if (meta) meta.textContent = `${file.type || 'Unknown type'} · ${sizeLabel(file.size)}`;
+    if (button) button.disabled = false;
+  }
+
+  input?.addEventListener('change', () => selectFile(input.files?.[0] ?? null));
+  for (const eventName of ['dragenter', 'dragover']) {
+    zone?.addEventListener(eventName, (event) => { event.preventDefault(); zone.classList.add('dragging'); });
+  }
+  for (const eventName of ['dragleave', 'drop']) {
+    zone?.addEventListener(eventName, (event) => { event.preventDefault(); zone.classList.remove('dragging'); });
+  }
+  zone?.addEventListener('drop', (event) => selectFile(event.dataTransfer?.files[0] ?? null));
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!selectedFile) return;
+    const body = new FormData();
+    body.set('file', selectedFile);
+    body.set('category', selectedFile.type.startsWith('image/') ? 'image' : 'file');
+    if (button) button.disabled = true;
+    progress?.removeAttribute('hidden');
+    if (status) status.textContent = 'Uploading…';
+    try {
+      await apiRequest('/api/upload', { method: 'POST', body });
+      form.reset();
+      selectFile(null);
+      if (status) status.textContent = 'Uploaded ✓';
+      showToast('File uploaded to Google Drive.');
+      refreshRecentFiles();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The file could not be uploaded.';
+      if (status) status.textContent = 'Error';
+      showToast(message, 'error');
+    } finally {
+      progress?.setAttribute('hidden', '');
+      if (button) button.disabled = !selectedFile;
+    }
+  });
+</script>
