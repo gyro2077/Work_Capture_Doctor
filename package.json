@@ -4,30 +4,34 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12.0"
+    "node": "24.x"
   },
   "allowScripts": {
-    "better-sqlite3@13.0.3": true,
     "esbuild@0.28.2": true
+  },
+  "overrides": {
+    "path-to-regexp": "^6.3.0"
   },
   "scripts": {
     "dev": "tsx scripts/run-dev.ts",
-    "start": "tsx scripts/run-start.ts",
+    "start": "tsx scripts/run-dev.ts",
     "build": "astro build",
     "check": "astro check",
     "test": "vitest run",
-    "doctor": "tsx scripts/doctor.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "doctor": "tsx scripts/doctor.ts",
+    "generate-access-key": "tsx scripts/generate-access-key.ts"
   },
   "dependencies": {
-    "@astrojs/node": "^11.1.4",
+    "@astrojs/vercel": "^11.0.7",
+    "@neondatabase/serverless": "^1.1.0",
     "astro": "^7.2.4",
-    "better-sqlite3": "^13.0.3",
     "googleapis": "^176.0.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
-    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^26.2.0",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"

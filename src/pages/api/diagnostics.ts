@@ -1,29 +1,54 @@
 import type { APIRoute } from 'astro';
-import { checkDatabase, getOAuthCredential } from '../../lib/server/db';
 import { getEnv } from '../../lib/server/env';
 import { sanitizedErrorDetails } from '../../lib/server/errors';
-import { checkDriveConnection } from '../../lib/server/google-drive';
+import { getStorageProvider } from '../../lib/server/storage';
+import {
+  checkCredentialStore,
+  hasStorageCredential,
+} from '../../lib/server/storage-credentials';
 
 export const GET: APIRoute = async () => {
   const env = getEnv();
   const response: Record<string, unknown> = {
-    app: { status: 'ok', version: '1.0.0' },
+    app: {
+      status: 'ok',
+      version: '1.0.0',
+      astro: '7',
+      adapter: '@astrojs/vercel',
+      buildEnvironment: env.VERCEL_ENV ?? env.NODE_ENV,
+    },
     environment: {
+      appUrl: env.APP_URL,
+      localPort: env.PORT,
+      accessKeyHashConfigured: true,
+      sessionSecretConfigured: true,
+      storageProvider: env.STORAGE_PROVIDER,
+      databaseUrlConfigured: true,
+      tokenEncryptionKeyConfigured: true,
       googleClientIdConfigured: true,
       googleClientSecretConfigured: true,
       redirectUri: env.GOOGLE_REDIRECT_URI,
-      allowedEmailConfigured: true,
-      sessionSecretConfigured: true,
-      encryptionKeyConfigured: true,
     },
-    database: { connected: checkDatabase() },
-    oauth: { credentialStored: Boolean(getOAuthCredential(env.ALLOWED_GOOGLE_EMAIL)) },
   };
+
   try {
-    const drive = await checkDriveConnection();
-    response.drive = { connected: drive.connected, rootFolderReady: drive.rootFolderReady };
+    await checkCredentialStore();
+    response.credentialStore = {
+      connected: true,
+      storageCredentialStored: await hasStorageCredential(),
+    };
   } catch (error) {
-    response.drive = { connected: false, rootFolderReady: false, ...sanitizedErrorDetails(error) };
+    response.credentialStore = { connected: false, ...sanitizedErrorDetails(error) };
+  }
+
+  try {
+    response.storage = await getStorageProvider().checkConnection();
+  } catch (error) {
+    response.storage = {
+      connected: false,
+      rootFolderReady: false,
+      ...sanitizedErrorDetails(error),
+    };
   }
   return Response.json(response);
 };

@@ -2,6 +2,6 @@
 
 declare namespace App {
   interface Locals {
-    session: import('./lib/server/session').Session | null;
+    session: import('./lib/server/session').SessionPayload | null;
   }
 }

@@ -1,12 +1,9 @@
-import node from '@astrojs/node';
+import vercel from '@astrojs/vercel';
 import { defineConfig } from 'astro/config';
 
 export default defineConfig({
   output: 'server',
-  adapter: node({
-    mode: 'standalone',
-    bodySizeLimit: 27 * 1024 * 1024,
-  }),
+  adapter: vercel({ maxDuration: 60 }),
   server: {
     host: 'localhost',
     port: 4000,

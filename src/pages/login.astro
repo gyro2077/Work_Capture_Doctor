@@ -1,29 +1,63 @@
 ---
 import Layout from '../layouts/Layout.astro';
-
-const errors: Record<string, string> = {
-  AUTH_STATE_INVALID: 'The sign-in request expired. Please try again.',
-  AUTH_FAILED: 'Google authorization could not be completed.',
-  AUTH_FORBIDDEN: 'This Google account is not authorized.',
-  DRIVE_NOT_CONNECTED: 'Offline Drive access was not granted. Please authorize again.',
-};
-const errorCode = Astro.url.searchParams.get('error') ?? '';
-const errorMessage = errors[errorCode];
 ---
 
-<Layout title="Sign in · Work Capture">
+<Layout title="Access · Work Capture">
   <main class="login-page">
     <section class="login-card">
       <span class="login-mark" aria-hidden="true">W</span>
       <p class="eyebrow">AUTHORIZED STORAGE</p>
       <h1>Work Capture</h1>
-      <p class="login-copy">Store authorized files and notes in Google Drive.</p>
-      {errorMessage && <div class="login-error" role="alert">{errorMessage}</div>}
-      <a class="button button-google" href="/api/auth/google/start">
-        <span class="google-g" aria-hidden="true">G</span>
-        Continue with Google
-      </a>
-      <p class="privacy-note">Only the configured Google account can access this portal.</p>
+      <p class="login-copy">Store authorized files and notes in your configured storage.</p>
+      <form id="login-form" class="login-form">
+        <label for="access-key">Access key</label>
+        <input id="access-key" name="accessKey" type="password" autocomplete="current-password" required autofocus />
+        <div id="login-error" class="login-error" role="alert" hidden></div>
+        <button class="button button-primary" type="submit">Continue</button>
+      </form>
+      <p class="privacy-note">The access key is verified securely and is never stored in the browser.</p>
     </section>
   </main>
 </Layout>
+
+<script>
+  import { apiRequest } from '../lib/client/api';
+
+  const form = document.querySelector<HTMLFormElement>('#login-form');
+  const input = document.querySelector<HTMLInputElement>('#access-key');
+  const errorBox = document.querySelector<HTMLElement>('#login-error');
+  const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  let submitting = false;
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (submitting || !input) return;
+    submitting = true;
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Checking…';
+    }
+    errorBox?.setAttribute('hidden', '');
+    try {
+      await apiRequest('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessKey: input.value }),
+      });
+      input.value = '';
+      window.location.assign('/');
+    } catch (error) {
+      if (errorBox) {
+        errorBox.textContent = error instanceof Error ? error.message : 'Access could not be verified.';
+        errorBox.removeAttribute('hidden');
+      }
+      input.select();
+    } finally {
+      submitting = false;
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Continue';
+      }
+    }
+  });
+</script>

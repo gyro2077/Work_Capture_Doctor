@@ -9,6 +9,9 @@ if (env.PORT !== 4000) {
 if (env.GOOGLE_REDIRECT_URI !== 'http://localhost:4000/api/auth/google/callback') {
   throw new Error('Development GOOGLE_REDIRECT_URI must be exactly http://localhost:4000/api/auth/google/callback.');
 }
+if (env.APP_URL !== 'http://localhost:4000') {
+  throw new Error('Development APP_URL must be exactly http://localhost:4000.');
+}
 
 await new Promise<void>((resolve, reject) => {
   const probe = createServer();

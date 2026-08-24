@@ -1,4 +1,4 @@
-type Area = 'AUTH' | 'DRIVE' | 'UPLOAD' | 'NOTE' | 'APP';
+type Area = 'AUTH' | 'STORAGE' | 'UPLOAD' | 'NOTE' | 'APP';
 
 function write(level: 'info' | 'warn' | 'error', area: Area, message: string, error?: unknown): void {
   const suffix = error instanceof Error && process.env.NODE_ENV === 'development'

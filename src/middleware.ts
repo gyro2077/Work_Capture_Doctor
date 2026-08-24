@@ -1,12 +1,12 @@
 import { defineMiddleware } from 'astro:middleware';
 import { errorResponse, AppError } from './lib/server/errors';
-import { readSession } from './lib/server/session';
+import { verifySession } from './lib/server/session';
 
 const PUBLIC_PATHS = new Set([
   '/login',
   '/api/health',
-  '/api/auth/google/start',
-  '/api/auth/google/callback',
+  '/api/auth/login',
+  '/api/auth/logout',
 ]);
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -35,7 +35,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
   }
 
-  const session = readSession(cookies);
+  const session = verifySession(cookies);
   context.locals.session = session;
 
   if (url.pathname === '/login' && session) {
@@ -45,7 +45,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (!PUBLIC_PATHS.has(url.pathname) && !session) {
     if (url.pathname.startsWith('/api/')) {
       return applySecurityHeaders(errorResponse(
-        new AppError('AUTH_REQUIRED', 'Authentication is required.', 401),
+        new AppError('UNAUTHORIZED', 'Authentication is required.', 401),
       ));
     }
     return applySecurityHeaders(context.redirect('/login'));

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_FILE_SIZE,
   assertFileSize,
-  isAllowedEmail,
+  assertUploadFile,
   noteSchema,
   sanitizeFilename,
 } from '../src/lib/server/validation';
@@ -25,17 +25,14 @@ describe('note validation', () => {
   });
 });
 
-describe('file size validation', () => {
-  it('accepts the maximum and rejects values above 25 MB', () => {
+describe('upload validation', () => {
+  it('accepts exactly 25 MB and rejects larger files', () => {
     expect(() => assertFileSize(MAX_FILE_SIZE)).not.toThrow();
     expect(() => assertFileSize(MAX_FILE_SIZE + 1)).toThrow(/25 MB/);
-    expect(() => assertFileSize(0)).toThrow(/empty/);
   });
-});
 
-describe('allowed email validation', () => {
-  it('matches case-insensitively but rejects another account', () => {
-    expect(isAllowedEmail('Owner@Example.com', 'owner@example.com')).toBe(true);
-    expect(isAllowedEmail('other@example.com', 'owner@example.com')).toBe(false);
+  it('rejects a missing or empty upload', () => {
+    expect(() => assertUploadFile(null)).toThrow(/required/);
+    expect(() => assertUploadFile(new File([], 'empty.txt', { type: 'text/plain' }))).toThrow(/empty/);
   });
 });

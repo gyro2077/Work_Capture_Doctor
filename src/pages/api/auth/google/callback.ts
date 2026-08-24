@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { completeGoogleAuthorization } from '../../../../lib/server/auth';
 import { AppError } from '../../../../lib/server/errors';
 import { logger } from '../../../../lib/server/logger';
-import { consumeOAuthState, createSession } from '../../../../lib/server/session';
+import { consumeOAuthState } from '../../../../lib/server/session';
 
 export const GET: APIRoute = async ({ url, cookies, redirect }) => {
   const state = url.searchParams.get('state') ?? '';
@@ -16,13 +16,12 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
     if (providerError || !code) {
       throw new AppError('AUTH_FAILED', 'Google authorization was cancelled or rejected.', 401);
     }
-    const email = await completeGoogleAuthorization(code);
-    createSession(cookies, email);
-    logger.info('AUTH', 'OAuth callback successful');
+    await completeGoogleAuthorization(code);
+    logger.info('AUTH', 'Storage authorization successful');
     return redirect('/');
   } catch (error) {
     const codeValue = error instanceof AppError ? error.code : 'AUTH_FAILED';
     logger.error('AUTH', 'OAuth callback failed');
-    return redirect(`/login?error=${encodeURIComponent(codeValue)}`);
+    return redirect(`/?storageError=${encodeURIComponent(codeValue)}`);
   }
 };

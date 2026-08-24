@@ -7,10 +7,11 @@
     </div>
   </div>
   <div class="header-actions">
-    <div class="drive-status" id="drive-status" aria-live="polite">
+    <div class="drive-status" id="storage-status" aria-live="polite">
       <span class="status-dot" aria-hidden="true"></span>
-      <span><strong>Google Drive</strong><small>Checking…</small></span>
+      <span><strong>Storage</strong><small>Checking…</small></span>
     </div>
+    <a class="button button-ghost button-small" id="storage-connect" href="/api/storage/connect" hidden>Connect storage</a>
     <form method="POST" action="/api/auth/logout">
       <button class="button button-ghost button-small" type="submit">Sign out</button>
     </form>
@@ -20,14 +21,17 @@
 <script>
   import { apiRequest } from '../lib/client/api';
 
-  const status = document.querySelector<HTMLElement>('#drive-status');
+  const status = document.querySelector<HTMLElement>('#storage-status');
   const label = status?.querySelector('small');
+  const connect = document.querySelector<HTMLAnchorElement>('#storage-connect');
   try {
-    const result = await apiRequest<{ connected: boolean; email: string }>('/api/drive/status');
+    const result = await apiRequest<{ connected: boolean; provider: string }>('/api/storage/status');
     status?.classList.toggle('connected', result.connected);
-    if (label) label.textContent = result.connected ? `Connected · ${result.email}` : 'Not connected';
+    if (label) label.textContent = result.connected ? 'Connected' : 'Not connected';
+    connect?.toggleAttribute('hidden', result.connected);
   } catch {
     status?.classList.remove('connected');
-    if (label) label.textContent = 'Not connected';
+    if (label) label.textContent = 'Unavailable';
+    connect?.removeAttribute('hidden');
   }
 </script>

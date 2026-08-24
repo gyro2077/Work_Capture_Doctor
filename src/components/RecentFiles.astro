@@ -4,7 +4,7 @@
       <span class="card-icon recent-icon" aria-hidden="true">↻</span>
       <div>
         <h2 id="recent-heading">Recent</h2>
-        <p>Your 50 most recent captures.</p>
+        <p>Your 30 most recent captures.</p>
       </div>
     </div>
     <button class="button button-ghost button-small" id="recent-refresh" type="button">Refresh</button>
@@ -20,10 +20,9 @@
   interface Capture {
     id: string;
     type: 'note' | 'image' | 'file';
-    title: string;
-    filename: string;
+    name: string;
     mimeType: string;
-    size: number;
+    size: number | null;
     webViewLink: string | null;
     createdAt: string;
   }
@@ -33,7 +32,7 @@
   const empty = document.querySelector<HTMLElement>('#recent-empty');
   const refresh = document.querySelector<HTMLButtonElement>('#recent-refresh');
 
-  const formatSize = (size: number) => size < 1024
+  const formatSize = (size: number | null) => size === null ? 'Size unavailable' : size < 1024
     ? `${size} B`
     : size < 1024 * 1024
       ? `${(size / 1024).toFixed(1)} KB`
@@ -52,7 +51,7 @@
       const details = document.createElement('span');
       details.className = 'capture-details';
       const title = document.createElement('strong');
-      title.textContent = file.title;
+      title.textContent = file.name;
       const info = document.createElement('small');
       info.textContent = `${file.mimeType} · ${formatSize(file.size)} · ${new Date(file.createdAt).toLocaleString()}`;
       details.append(title, info);
@@ -63,7 +62,7 @@
         link.href = file.webViewLink;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = 'Open in Drive ↗';
+        link.textContent = 'Open ↗';
         item.append(link);
       }
       list.append(item);

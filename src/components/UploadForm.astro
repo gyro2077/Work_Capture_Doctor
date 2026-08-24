@@ -3,91 +3,198 @@
     <span class="card-icon upload-icon" aria-hidden="true">↑</span>
     <div>
       <h2 id="upload-heading">Upload</h2>
-      <p>Images, PDFs, Office files, and more. Up to 25 MB.</p>
+      <p>Choose, drop, or paste a file. Up to 25 MB locally.</p>
     </div>
   </div>
   <form id="upload-form" class="stack">
-    <label class="drop-zone" id="upload-drop-zone">
-      <input id="upload-file" name="file" type="file" required />
-      <span class="drop-symbol" aria-hidden="true">＋</span>
-      <strong>Drop a file here</strong>
-      <span>or <u>choose a file</u></span>
+    <label class="drop-zone state-normal" id="upload-drop-zone" tabindex="0">
+      <input id="upload-file" name="file" type="file" />
+      <div id="upload-placeholder" class="drop-placeholder">
+        <span class="drop-symbol" aria-hidden="true">＋</span>
+        <strong>Drop a file here</strong>
+        <span>or click to choose</span>
+        <small>You can also paste an image with Ctrl+V</small>
+        <span class="button button-ghost" aria-hidden="true">Choose file</span>
+      </div>
+      <img id="upload-preview" class="upload-preview" alt="Selected image preview" hidden />
     </label>
     <div class="file-summary" id="upload-summary" hidden>
-      <span class="file-badge" aria-hidden="true">FILE</span>
+      <span class="file-badge" id="upload-badge" aria-hidden="true">FILE</span>
       <span><strong id="upload-name"></strong><small id="upload-meta"></small></span>
     </div>
     <div class="progress-track" id="upload-progress" hidden><span></span></div>
     <div class="form-footer">
       <span class="inline-status" id="upload-status" aria-live="polite"></span>
-      <button class="button button-primary" type="submit" disabled>Upload to Drive</button>
+      <button class="button button-ghost" id="upload-remove" type="button" hidden>Remove</button>
+      <button class="button button-primary" type="submit" disabled>Upload</button>
     </div>
   </form>
 </section>
 
 <script>
   import { apiRequest, refreshRecentFiles, showToast } from '../lib/client/api';
+  import {
+    buildUploadFormData,
+    fileFromDrop,
+    fileFromInput,
+    fileFromPaste,
+    formatFileSize,
+    normalizeClipboardFile,
+  } from '../lib/client/upload-state';
 
   const form = document.querySelector<HTMLFormElement>('#upload-form');
-  const input = document.querySelector<HTMLInputElement>('#upload-file');
-  const zone = document.querySelector<HTMLElement>('#upload-drop-zone');
+  const fileInput = document.querySelector<HTMLInputElement>('#upload-file');
+  const dropZone = document.querySelector<HTMLElement>('#upload-drop-zone');
+  const placeholder = document.querySelector<HTMLElement>('#upload-placeholder');
+  const preview = document.querySelector<HTMLImageElement>('#upload-preview');
   const summary = document.querySelector<HTMLElement>('#upload-summary');
   const name = document.querySelector<HTMLElement>('#upload-name');
   const meta = document.querySelector<HTMLElement>('#upload-meta');
+  const badge = document.querySelector<HTMLElement>('#upload-badge');
   const progress = document.querySelector<HTMLElement>('#upload-progress');
   const status = document.querySelector<HTMLElement>('#upload-status');
-  const button = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  const removeButton = document.querySelector<HTMLButtonElement>('#upload-remove');
+  const uploadButton = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+
   let selectedFile: File | null = null;
+  let previewUrl: string | null = null;
+  let uploading = false;
+  let dragDepth = 0;
 
-  const sizeLabel = (size: number) => size < 1024 * 1024
-    ? `${(size / 1024).toFixed(1)} KB`
-    : `${(size / 1024 / 1024).toFixed(1)} MB`;
+  function setZoneState(state: 'normal' | 'dragging' | 'file-selected' | 'uploading' | 'success' | 'error') {
+    dropZone?.classList.remove(
+      'state-normal', 'state-dragging', 'state-file-selected', 'state-uploading', 'state-success', 'state-error',
+    );
+    dropZone?.classList.add(`state-${state}`);
+  }
 
-  function selectFile(file: File | null) {
+  function setSelectedFile(file: File | null) {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
     selectedFile = file;
+
     if (!file) {
       summary?.setAttribute('hidden', '');
-      if (button) button.disabled = true;
+      removeButton?.setAttribute('hidden', '');
+      preview?.setAttribute('hidden', '');
+      placeholder?.removeAttribute('hidden');
+      if (fileInput) fileInput.value = '';
+      if (uploadButton) uploadButton.disabled = true;
+      setZoneState('normal');
       return;
     }
+
+    if (status && !uploading) status.textContent = '';
+
     summary?.removeAttribute('hidden');
+    removeButton?.removeAttribute('hidden');
     if (name) name.textContent = file.name;
-    if (meta) meta.textContent = `${file.type || 'Unknown type'} · ${sizeLabel(file.size)}`;
-    if (button) button.disabled = false;
+    if (meta) meta.textContent = `${file.type || 'Unknown type'} · ${formatFileSize(file.size)}`;
+    if (badge) {
+      badge.textContent = file.type.startsWith('image/') ? 'IMG' : 'FILE';
+      badge.classList.toggle('image-badge', file.type.startsWith('image/'));
+    }
+    if (file.type.startsWith('image/') && preview) {
+      previewUrl = URL.createObjectURL(file);
+      preview.src = previewUrl;
+      preview.removeAttribute('hidden');
+      placeholder?.setAttribute('hidden', '');
+    } else {
+      preview?.setAttribute('hidden', '');
+      placeholder?.removeAttribute('hidden');
+    }
+    if (uploadButton) uploadButton.disabled = uploading;
+    setZoneState('file-selected');
   }
 
-  input?.addEventListener('change', () => selectFile(input.files?.[0] ?? null));
-  for (const eventName of ['dragenter', 'dragover']) {
-    zone?.addEventListener(eventName, (event) => { event.preventDefault(); zone.classList.add('dragging'); });
-  }
-  for (const eventName of ['dragleave', 'drop']) {
-    zone?.addEventListener(eventName, (event) => { event.preventDefault(); zone.classList.remove('dragging'); });
-  }
-  zone?.addEventListener('drop', (event) => selectFile(event.dataTransfer?.files[0] ?? null));
+  fileInput?.addEventListener('change', () => {
+    if (!uploading) setSelectedFile(fileFromInput(fileInput));
+  });
+
+  dropZone?.addEventListener('dragenter', (event) => {
+    event.preventDefault();
+    if (uploading) return;
+    dragDepth += 1;
+    setZoneState('dragging');
+  });
+  dropZone?.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    if (!uploading) setZoneState('dragging');
+  });
+  dropZone?.addEventListener('dragleave', (event) => {
+    event.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 && !uploading) setZoneState(selectedFile ? 'file-selected' : 'normal');
+  });
+  dropZone?.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dragDepth = 0;
+    if (!uploading) setSelectedFile(fileFromDrop(event.dataTransfer));
+  });
+
+  document.addEventListener('paste', (event) => {
+    if (uploading) return;
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
+    const pasted = fileFromPaste(event.clipboardData?.items ?? null);
+    if (!pasted) return;
+    event.preventDefault();
+    setSelectedFile(normalizeClipboardFile(pasted));
+    showToast('Clipboard image selected. Review it, then press Upload.');
+  });
+
+  removeButton?.addEventListener('click', () => {
+    if (!uploading) {
+      if (status) status.textContent = '';
+      setSelectedFile(null);
+    }
+  });
 
   form?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (!selectedFile) return;
-    const body = new FormData();
-    body.set('file', selectedFile);
-    body.set('category', selectedFile.type.startsWith('image/') ? 'image' : 'file');
-    if (button) button.disabled = true;
+    if (uploading) return;
+    if (!selectedFile) {
+      if (status) status.textContent = 'Select a file first.';
+      setZoneState('error');
+      return;
+    }
+
+    uploading = true;
+    const fileToUpload = selectedFile;
+    const body = buildUploadFormData(fileToUpload);
+    if (uploadButton) {
+      uploadButton.disabled = true;
+      uploadButton.textContent = 'Uploading…';
+    }
+    if (fileInput) fileInput.disabled = true;
+    if (removeButton) removeButton.disabled = true;
     progress?.removeAttribute('hidden');
     if (status) status.textContent = 'Uploading…';
+    setZoneState('uploading');
+
     try {
       await apiRequest('/api/upload', { method: 'POST', body });
-      form.reset();
-      selectFile(null);
+      setZoneState('success');
       if (status) status.textContent = 'Uploaded ✓';
-      showToast('File uploaded to Google Drive.');
+      showToast('File uploaded.');
+      setSelectedFile(null);
+      setZoneState('success');
       refreshRecentFiles();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The file could not be uploaded.';
       if (status) status.textContent = 'Error';
+      setZoneState('error');
       showToast(message, 'error');
     } finally {
+      uploading = false;
       progress?.setAttribute('hidden', '');
-      if (button) button.disabled = !selectedFile;
+      if (fileInput) fileInput.disabled = false;
+      if (removeButton) removeButton.disabled = false;
+      if (uploadButton) {
+        uploadButton.disabled = !selectedFile;
+        uploadButton.textContent = 'Upload';
+      }
     }
   });
 </script>

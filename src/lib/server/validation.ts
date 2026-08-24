@@ -46,8 +46,14 @@ export function assertFileSize(size: number): void {
   if (size > MAX_FILE_SIZE) throw new AppError('FILE_TOO_LARGE', 'The maximum file size is 25 MB.', 413);
 }
 
-export function isAllowedEmail(actual: string, allowed: string): boolean {
-  return actual.trim().toLowerCase() === allowed.trim().toLowerCase();
+export function assertUploadFile(value: unknown): asserts value is File {
+  if (!(value instanceof File)) {
+    throw new AppError('FILE_REQUIRED', 'A file is required.', 400);
+  }
+  if (!value.type.trim()) {
+    throw new AppError('FILE_TYPE_REQUIRED', 'The file MIME type is required.', 400);
+  }
+  assertFileSize(value.size);
 }
 
 export function formatNoteFilename(title: string, date = new Date()): string {

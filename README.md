@@ -1,145 +1,180 @@
 # Work Capture
 
-Work Capture is a small full-stack Astro application for storing **authorized** files, images, pasted images, and Markdown notes in Google Drive. Astro handles both the UI and server endpoints. File contents are uploaded directly to Drive and are never persisted in SQLite.
+Work Capture is a small full-stack Astro 7 portal for storing authorized notes, files, and explicitly pasted images in a configured storage provider. Astro serves both the interface and API routes. It does not capture screens automatically, proxy blocked providers, tunnel traffic, or bypass network controls.
 
-This application is not a monitoring, screenshot-capture, policy-bypass, tunneling, or exfiltration tool. Use it only where the transfer is authorized.
+## Requirements
 
-## 1. Requirements
+- Node.js 24.x.
+- npm.
+- A PostgreSQL-compatible serverless database such as Neon.
+- An authorized Google Cloud project when `STORAGE_PROVIDER=google-drive`.
+- Vercel CLI for linking and deployment administration.
 
-- Node.js 22.12 or newer (Node.js 24 LTS recommended)
-- npm
-- A Google Cloud project with Google Drive API enabled
-- OAuth 2.0 credentials of type **Web application**
+## Local development
 
-## 2. Install
+Install dependencies and create the local environment file:
 
 ```bash
 npm install
 cp .env.example .env
+npm run generate-access-key
 ```
 
-Never commit `.env`. It is ignored by Git.
+Copy only the generated `APP_ACCESS_KEY_HASH=...` line into `.env`. Store the displayed access key in a password manager; it is shown once and cannot be recovered from the hash.
 
-Generate independent secrets locally, for example:
+Generate the two independent cryptographic secrets locally:
 
 ```bash
-openssl rand -base64 48   # SESSION_SECRET
-openssl rand -base64 32   # TOKEN_ENCRYPTION_KEY (exactly 32 decoded bytes)
+openssl rand -base64 48
+openssl rand -base64 32
 ```
 
-`TOKEN_ENCRYPTION_KEY` also accepts exactly 64 hexadecimal characters. Losing or changing this key makes the stored refresh token unreadable; the user must then authorize again.
+Use the first output as `SESSION_SECRET` and the second as `TOKEN_ENCRYPTION_KEY`. Never commit `.env` or paste secret values into tickets, logs, or diagnostics.
 
-## 3. Google Cloud configuration
-
-1. Enable **Google Drive API** in the Google Cloud project.
-2. Configure the OAuth consent screen and add the intended account as a test user when the app is in testing mode.
-3. Add these scopes: `openid`, `email`, `profile`, and `https://www.googleapis.com/auth/drive.file`.
-4. Create an OAuth client ID of type **Web application**.
-5. Add this exact Authorized redirect URI for development:
-
-   `http://localhost:4000/api/auth/google/callback`
-
-The scheme, host, port, path, and trailing slash behavior must match exactly.
-
-## 4. Environment variables
-
-| Variable | Purpose |
-| --- | --- |
-| `GOOGLE_CLIENT_ID` | Google OAuth web client ID |
-| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret; server-only |
-| `GOOGLE_REDIRECT_URI` | Exact OAuth callback URI |
-| `ALLOWED_GOOGLE_EMAIL` | Only Google account allowed to sign in |
-| `SESSION_SECRET` | At least 32 characters; signs temporary OAuth state |
-| `TOKEN_ENCRYPTION_KEY` | AES-256 key as base64 (32 bytes) or 64 hex characters |
-| `GOOGLE_DRIVE_ROOT_FOLDER` | Root folder name; defaults to `Work Capture` |
-| `PORT` | Development must use `4000` |
-| `HOST` | Production bind host; defaults to `0.0.0.0` |
-| `NODE_ENV` | `development`, `test`, or `production` |
-
-The application validates required variables before `npm run dev` and `npm run start`. Validation errors name the variable but never print its value.
-
-## 5. Development
+Start the application:
 
 ```bash
 npm run dev
 ```
 
-Open <http://localhost:4000>. Development refuses to start if port 4000 is occupied or if the local callback differs from the required URI; it does not silently move to port 4001.
+Open `http://localhost:4000`. The development launcher rejects another port and refuses to start when port 4000 is occupied.
 
-## 6. OAuth initialization
+## Access key authentication
 
-1. Open <http://localhost:4000/login>.
-2. Select **Continue with Google**.
-3. Sign in with the exact account configured by `ALLOWED_GOOGLE_EMAIL`.
-4. Approve the requested Drive access.
+Work Capture does not use an email address or Google identity to grant access. `POST /api/auth/login` verifies the submitted key against `APP_ACCESS_KEY_HASH` with scrypt and a timing-safe comparison. Successful login creates a seven-day, HttpOnly, SameSite=Lax, HMAC-SHA256 signed cookie containing only an authenticated flag and issue/expiry timestamps. Production cookies are Secure.
 
-The app requests offline access and consent so Google can provide a refresh token. The token is encrypted with AES-256-GCM before it is stored in `data/work-capture.db`. If Google omits a refresh token on a later authorization, the existing encrypted token is preserved.
+The in-memory login rate limiter is intentionally basic and per server instance. It slows repeated local or single-instance attempts but is not a distributed Vercel-wide rate-limit service. Use Vercel Firewall or a shared rate-limit store if stronger abuse protection becomes necessary.
 
-## 7. Testing
+## Storage provider
+
+The UI and capture APIs use the `StorageProvider` contract in `src/lib/server/storage/`. Google Drive is the currently implemented provider and uses only the `https://www.googleapis.com/auth/drive.file` scope.
+
+Google authorization is separate from application login:
+
+1. Sign in to Work Capture with the access key.
+2. Select **Connect storage**, or open `/api/storage/connect`.
+3. Approve the authorized Google Drive integration.
+4. Return to the dashboard and confirm that Storage reports Connected.
+
+The app creates `Work Capture/Notes`, `Work Capture/Images`, and `Work Capture/Files`. Recent captures are listed directly from those provider folders, so SQLite is not used.
+
+The Google refresh token is the only app datum that requires durable server-side persistence. It is encrypted with AES-256-GCM and stored in the minimal `storage_credentials` table created automatically through `DATABASE_URL`. Access tokens are not persisted. When Google omits a refresh token during a later authorization, the existing encrypted refresh token is retained.
+
+## Google Cloud configuration
+
+1. Enable Google Drive API.
+2. Configure the OAuth consent screen and any required test users.
+3. Add `https://www.googleapis.com/auth/drive.file`.
+4. Create OAuth credentials of type **Web application**.
+5. Add the exact development Authorized redirect URI:
+
+   `http://localhost:4000/api/auth/google/callback`
+
+For production, add a second URI after the stable Vercel domain is known:
+
+`https://PROJECT.vercel.app/api/auth/google/callback`
+
+Set `APP_URL` to `https://PROJECT.vercel.app` and `GOOGLE_REDIRECT_URI` to that exact callback in the Vercel Production environment. Do not reuse the localhost callback in production.
+
+## Environment variables
+
+Required application variables:
+
+- `SESSION_SECRET`
+- `APP_ACCESS_KEY_HASH`
+- `APP_URL`
+- `STORAGE_PROVIDER`
+- `DATABASE_URL`
+- `TOKEN_ENCRYPTION_KEY`
+
+Required for the Google Drive provider:
+
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
+- `GOOGLE_REDIRECT_URI`
+- `GOOGLE_DRIVE_ROOT_FOLDER`
+
+Local-only configuration:
+
+- `PORT` must be `4000`.
+
+The previous email allow-list setting is removed and ignored. Delete it from local and Vercel environments. Vercel manages its own production runtime port; do not add `PORT=4000` as a production dependency.
+
+## Tests and diagnostics
 
 ```bash
 npm run test
 npm run check
-```
-
-Automated tests cover filename sanitization, AES-256-GCM encryption/decryption, environment validation, note validation, the 25 MB file limit, and allowed-email matching. Live OAuth and Drive uploads require real authorized credentials and are intentionally not mocked as proof of a working Google account.
-
-## 8. Diagnostics
-
-```bash
+npm run smoke
 npm run doctor
 ```
 
-The doctor checks Node.js, required variable presence, callback/port configuration, the writable `data/` directory, SQLite, and whether an OAuth credential exists. Its output is designed to be copied into ChatGPT/Codex: it never prints secret values or tokens.
+Tests cover access-key verification, signed sessions, input/drop/paste selection, multipart construction, empty and oversized uploads, filename sanitization, note validation, environment validation, and AES-256-GCM encryption.
 
-Authenticated runtime diagnostics are also available at `GET /api/diagnostics`. Liveness is available without authentication at `GET /api/health` and intentionally does not call Google.
+The local smoke test starts an isolated port-4000 server with disposable test-only configuration and verifies health, login rendering, protected redirects, failed and successful access-key login, empty-upload rejection, dashboard rendering, and logout. It does not contact Google or the credential database.
 
-## 9. Build
+`npm run doctor` prints configuration names and safe statuses only. It never prints access keys, hashes, passwords, database URLs, OAuth client secrets, refresh/access tokens, cookies, or authorization headers. The same safe runtime information is available to an authenticated session at `GET /api/diagnostics`. `GET /api/health` is public and only returns `{ "status": "ok" }`.
+
+## Build
 
 ```bash
 npm run build
-npm run start
 ```
 
-The production server is generated by `@astrojs/node` in `standalone` mode. `npm run start` respects `HOST` and `PORT`.
+Astro uses `output: "server"` with `@astrojs/vercel`. The Vercel adapter owns the production runtime; `npm run start` is only a local port-4000 launcher, not a self-hosted production server.
 
-## 10. Docker
+## Vercel setup
+
+Authenticate and link the existing project:
 
 ```bash
-docker build -t work-capture .
-docker run --rm --env-file .env -p 4000:4000 -v work-capture-data:/app/data work-capture
+vercel whoami
+vercel link
 ```
 
-Mount `/app/data` persistently. The SQLite database contains metadata, server-side sessions, folder IDs, and the encrypted refresh token.
+Add secrets interactively so their values are not embedded in shell history:
 
-## 11. Production considerations
+```bash
+vercel env add SESSION_SECRET production
+vercel env add APP_ACCESS_KEY_HASH production
+vercel env add APP_URL production
+vercel env add STORAGE_PROVIDER production
+vercel env add DATABASE_URL production
+vercel env add TOKEN_ENCRYPTION_KEY production
+vercel env add GOOGLE_CLIENT_ID production
+vercel env add GOOGLE_CLIENT_SECRET production
+vercel env add GOOGLE_REDIRECT_URI production
+vercel env add GOOGLE_DRIVE_ROOT_FOLDER production
+```
 
-- Put the standalone Node server behind HTTPS and a trusted reverse proxy.
-- Set `NODE_ENV=production`; session cookies then use `Secure`.
-- Use a persistent, access-restricted volume for `data/` and back it up securely.
-- Restrict inbound access at the network layer when the portal is private.
-- Keep the OAuth client secret, session secret, and encryption key in a secret manager.
-- Register a production callback in Google Cloud and set `GOOGLE_REDIRECT_URI` to it:
+Repeat with `preview` only if preview deployments must be operational. Preview OAuth needs a deliberate callback strategy; do not assume a changing preview URL is registered or safe.
 
-  `https://YOUR_DOMAIN/api/auth/google/callback`
+After linking to the correct existing Vercel project, connect its existing Git repository:
 
-- Do not reuse the local callback value for a different host or port.
+```bash
+vercel git connect
+```
 
-## 12. Troubleshooting
+Confirm in Vercel Project Settings → Git that the repository matches the current `origin` and that the Production Branch is `main`. Pushes to `main` then produce Production deployments; other branches produce Preview deployments according to the project settings.
 
-- **Port 4000 is already in use:** stop the other process. Work Capture intentionally will not choose another port.
-- **redirect_uri_mismatch:** compare `GOOGLE_REDIRECT_URI` character-for-character with the Google Cloud Authorized redirect URI.
-- **Google Drive is not connected:** complete OAuth initialization. If Google did not return offline access, revoke the prior app grant in the Google account and authorize again.
-- **Account not authorized:** sign out of Google or choose the account matching `ALLOWED_GOOGLE_EMAIL`.
-- **Stored credentials cannot be read:** restore the original `TOKEN_ENCRYPTION_KEY` or reinitialize OAuth after removing the unusable credential from the local database.
-- **Configuration issue:** run `npm run doctor` and share the complete output; it is deliberately redacted.
+## Production upload limit
 
-## Storage and security notes
+The server validates a 25 MB maximum and local development accepts files up to that value. Vercel Functions currently limit request and response bodies to 4.5 MB, so uploads larger than that cannot traverse `/api/upload` in production. Work Capture does not implement a proxy or bypass. Supporting larger production uploads requires an authorized provider-specific direct-upload design with short-lived credentials and a separate security review.
 
-- Drive operations are centralized in `src/lib/server/google-drive.ts`.
-- Uploaded bytes are held only in memory (maximum 25 MB) and sent immediately to Drive.
-- Files are never written to `public/` or stored as SQLite blobs.
-- Sessions use random opaque identifiers stored as SHA-256 hashes in SQLite.
-- OAuth state is cryptographically random, signed, short-lived, and stored in an HttpOnly SameSite cookie.
-- Mutable requests require an exact same-origin `Origin` header; Astro origin checking remains enabled.
-- Diagnostic responses never include cookies, authorization headers, access tokens, refresh tokens, or secret values.
+## Troubleshooting
+
+- **Port 4000 is already in use:** stop the other process. Work Capture does not silently select another port.
+- **Invalid access key:** generate a new hash, store the plaintext key securely, and replace only `APP_ACCESS_KEY_HASH` in the target environment.
+- **Storage not connected:** log in to Work Capture, then use **Connect storage** to complete provider authorization.
+- **redirect_uri_mismatch:** compare `GOOGLE_REDIRECT_URI` character-for-character with the Authorized redirect URI in Google Cloud.
+- **Credential store unavailable:** verify `DATABASE_URL`, network access, and Neon project state without sharing the URL.
+- **Stored credential unreadable:** restore the original `TOKEN_ENCRYPTION_KEY` or delete the unusable credential row and authorize storage again.
+- **Vercel deployment does not start:** verify every required Environment Variable exists in the environment being deployed, then redeploy.
+
+## Security notes
+
+- Mutable requests require an exact same-origin `Origin` header, and Astro origin checking remains enabled.
+- Security headers deny framing, sniffing, display capture, camera, and microphone permissions.
+- Uploaded bytes remain in memory only until the provider request finishes and are never written to `public/`.
+- OAuth state is random, signed, short-lived, HttpOnly, and consumed once.
+- Logs use event descriptions only and never log submitted keys, tokens, headers, cookies, or environment contents.

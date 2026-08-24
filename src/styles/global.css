@@ -73,11 +73,10 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .card-icon { width: 42px; height: 42px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 12px; font-weight: 800; }
 .note-icon { background: var(--green-soft); color: var(--green); }
 .upload-icon { background: var(--blue-soft); color: #315ca8; font-size: 22px; }
-.paste-icon { background: var(--orange-soft); color: #a65a16; font-size: 20px; }
 .recent-icon { background: #f0ebff; color: #6747aa; font-size: 20px; }
 .stack { display: grid; gap: 16px; }
 label > span { display: block; margin: 0 0 7px; font-size: 13px; font-weight: 700; }
-input[type="text"], textarea {
+input[type="text"], input[type="password"], textarea {
   width: 100%;
   color: var(--ink);
   background: #fbfcfb;
@@ -88,7 +87,7 @@ input[type="text"], textarea {
   transition: border-color .15s, box-shadow .15s;
 }
 textarea { resize: vertical; min-height: 162px; line-height: 1.5; }
-input:focus, textarea:focus, .paste-zone:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(23,107,77,.12); }
+input:focus, textarea:focus, .drop-zone:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(23,107,77,.12); }
 .form-footer { min-height: 40px; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .inline-status { margin-right: auto; color: var(--muted); font-size: 13px; }
 .button {
@@ -114,7 +113,7 @@ input:focus, textarea:focus, .paste-zone:focus { border-color: var(--green); box
 .button-ghost:hover:not(:disabled) { background: #f8faf8; border-color: #cbd4cf; }
 .button-small { min-height: 34px; padding: 0 12px; font-size: 12px; }
 
-.drop-zone, .paste-zone {
+.drop-zone {
   min-height: 190px;
   border: 1.5px dashed #bfcac4;
   border-radius: 14px;
@@ -126,17 +125,25 @@ input:focus, textarea:focus, .paste-zone:focus { border-color: var(--green); box
   color: var(--muted);
   text-align: center;
   cursor: pointer;
-  transition: border-color .15s, background .15s;
+  position: relative;
+  padding: 18px;
+  outline: none;
+  transition: border-color .15s, background .15s, box-shadow .15s;
 }
-.drop-zone.dragging, .drop-zone:hover, .paste-zone:hover { border-color: var(--green); background: #f3faf6; }
+.drop-zone:hover, .drop-zone.state-dragging { border-color: var(--green); background: #f3faf6; }
+.drop-zone.state-dragging { box-shadow: inset 0 0 0 2px rgba(23,107,77,.18); }
+.drop-zone.state-file-selected { border-style: solid; border-color: #8db9a6; background: #f7fbf9; }
+.drop-zone.state-uploading { border-color: #5b7ebc; background: #f4f7fc; cursor: wait; }
+.drop-zone.state-success { border-color: #22a06b; background: #effaf4; }
+.drop-zone.state-error { border-color: var(--red); background: #fff7f7; }
 .drop-zone input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.drop-zone strong, .paste-zone strong { color: var(--ink); }
-.drop-zone span, .paste-zone span { font-size: 13px; }
-.drop-symbol, .paste-symbol { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--green-soft); color: var(--green); font-size: 22px !important; }
-.paste-zone { padding: 12px; outline: none; }
-.paste-zone > div { display: grid; justify-items: center; gap: 7px; }
-.paste-zone img { max-height: 210px; max-width: 100%; object-fit: contain; border-radius: 9px; }
-kbd { padding: 2px 6px; background: white; border: 1px solid #cfd7d3; border-bottom-width: 2px; border-radius: 5px; font: 11px ui-monospace, monospace; }
+.drop-zone strong { color: var(--ink); }
+.drop-zone span { font-size: 13px; }
+.drop-placeholder { display: grid; justify-items: center; gap: 7px; }
+.drop-placeholder small { color: var(--muted); }
+.drop-placeholder .button { margin-top: 8px; }
+.drop-symbol { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--green-soft); color: var(--green); font-size: 22px !important; }
+.upload-preview { max-height: 210px; max-width: 100%; object-fit: contain; border-radius: 9px; }
 .file-summary { min-width: 0; gap: 10px; padding: 10px 12px; background: #f7f9f8; border-radius: 10px; }
 .file-summary > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .file-summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
@@ -183,11 +190,11 @@ kbd { padding: 2px 6px; background: white; border: 1px solid #cfd7d3; border-bot
 .login-mark { width: 58px; height: 58px; margin: 0 auto 24px; border-radius: 16px; font-size: 22px; }
 .login-card h1 { margin: 0; font-size: 32px; letter-spacing: -.04em; }
 .login-copy { margin: 12px auto 28px; max-width: 300px; color: var(--muted); line-height: 1.55; }
-.button-google { width: 100%; min-height: 48px; color: #26312c; background: white; border-color: #ccd5d0; box-shadow: 0 3px 8px rgba(20,40,30,.06); }
-.button-google:hover { background: #fafcfb; }
-.google-g { color: #356ec9; font-weight: 900; font-size: 17px; }
+.login-form { display: grid; gap: 14px; text-align: left; }
+.login-form label { font-size: 13px; font-weight: 750; }
+.login-form .button { width: 100%; min-height: 48px; margin-top: 2px; }
 .privacy-note { margin: 20px 0 0; color: #808a85; font-size: 12px; line-height: 1.5; }
-.login-error { margin: -10px 0 20px; padding: 11px 12px; color: var(--red); background: #fff2f2; border: 1px solid #f1cccc; border-radius: 9px; font-size: 13px; }
+.login-error { padding: 11px 12px; color: var(--red); background: #fff2f2; border: 1px solid #f1cccc; border-radius: 9px; font-size: 13px; }
 
 @media (max-width: 760px) {
   .app-header { height: auto; min-height: 72px; padding: 12px 18px; }

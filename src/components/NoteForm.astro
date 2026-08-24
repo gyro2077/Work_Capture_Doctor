@@ -2,8 +2,8 @@
   <div class="card-heading">
     <span class="card-icon note-icon" aria-hidden="true">Aa</span>
     <div>
-      <h2 id="note-heading">Note</h2>
-      <p>Save a Markdown note directly to Drive.</p>
+      <h2 id="note-heading">Quick note</h2>
+      <p>Save a Markdown note to configured storage.</p>
     </div>
   </div>
   <form id="note-form" class="stack">
@@ -17,7 +17,7 @@
     </label>
     <div class="form-footer">
       <span class="inline-status" id="note-status" aria-live="polite"></span>
-      <button class="button button-primary" type="submit">Save to Drive</button>
+      <button class="button button-primary" type="submit">Save to storage</button>
     </div>
   </form>
 </section>
@@ -42,7 +42,7 @@
       });
       form.reset();
       if (status) status.textContent = 'Saved ✓';
-      showToast('Note saved to Google Drive.');
+      showToast('Note saved.');
       refreshRecentFiles();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The note could not be saved.';

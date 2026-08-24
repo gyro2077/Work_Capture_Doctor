@@ -42,6 +42,6 @@ export function decryptSecret(encrypted: EncryptedSecret, keyValue = getEnv().TO
       decipher.final(),
     ]).toString('utf8');
   } catch (error) {
-    throw new AppError('DRIVE_NOT_CONNECTED', 'Stored Google Drive credentials could not be read.', 503, { cause: error });
+    throw new AppError('STORAGE_NOT_CONNECTED', 'Stored storage credentials could not be read.', 503, { cause: error });
   }
 }
