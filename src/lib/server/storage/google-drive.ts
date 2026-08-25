@@ -125,7 +125,7 @@ export class GoogleDriveProvider implements StorageProvider {
           appProperties: { workCaptureType: mapType(folder) },
         },
         media: { mimeType, body: Readable.from(content) },
-        fields: 'id,name,mimeType,size,createdTime,webViewLink',
+        fields: 'id,name,mimeType,size,createdTime,webViewLink,webContentLink',
       });
       if (!result.data.id || !result.data.name) {
         throw new AppError('STORAGE_ERROR', 'Storage returned an incomplete upload result.', 502);
@@ -138,6 +138,7 @@ export class GoogleDriveProvider implements StorageProvider {
         size: result.data.size ? Number(result.data.size) : content.byteLength,
         createdAt: result.data.createdTime ?? new Date().toISOString(),
         webViewLink: result.data.webViewLink ?? null,
+        downloadUrl: result.data.webContentLink ?? null,
       };
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -176,7 +177,7 @@ export class GoogleDriveProvider implements StorageProvider {
           q: `'${escapeDriveQuery(folders[folder])}' in parents and trashed = false`,
           orderBy: 'createdTime desc',
           pageSize: safeLimit,
-          fields: 'files(id,name,mimeType,size,createdTime,webViewLink)',
+          fields: 'files(id,name,mimeType,size,createdTime,webViewLink,webContentLink)',
         });
         return (result.data.files ?? []).flatMap((file): StoredFile[] => {
           if (!file.id || !file.name) return [];
@@ -188,6 +189,7 @@ export class GoogleDriveProvider implements StorageProvider {
             size: file.size ? Number(file.size) : null,
             createdAt: file.createdTime ?? new Date(0).toISOString(),
             webViewLink: file.webViewLink ?? null,
+            downloadUrl: file.webContentLink ?? null,
           }];
         });
       }));

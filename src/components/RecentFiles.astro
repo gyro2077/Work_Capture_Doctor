@@ -24,6 +24,7 @@
     mimeType: string;
     size: number | null;
     webViewLink: string | null;
+    downloadUrl: string | null;
     createdAt: string;
   }
 
@@ -56,6 +57,17 @@
       info.textContent = `${file.mimeType} · ${formatSize(file.size)} · ${new Date(file.createdAt).toLocaleString()}`;
       details.append(title, info);
       item.append(icon, details);
+      const actions = document.createElement('span');
+      actions.className = 'capture-actions';
+      if (file.downloadUrl) {
+        const download = document.createElement('a');
+        download.className = 'drive-link';
+        download.href = file.downloadUrl;
+        download.target = '_blank';
+        download.rel = 'noopener noreferrer';
+        download.textContent = 'Download ↓';
+        actions.append(download);
+      }
       if (file.webViewLink) {
         const link = document.createElement('a');
         link.className = 'drive-link';
@@ -63,8 +75,9 @@
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = 'Open ↗';
-        item.append(link);
+        actions.append(link);
       }
+      if (actions.childElementCount > 0) item.append(actions);
       list.append(item);
     }
   }

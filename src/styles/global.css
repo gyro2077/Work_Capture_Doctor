@@ -166,6 +166,7 @@ input:focus, textarea:focus, .drop-zone:focus { border-color: var(--green); box-
 .capture-details { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .capture-details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .capture-details small { color: var(--muted); margin-top: 4px; }
+.capture-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 14px; }
 .drive-link { flex: 0 0 auto; color: var(--green); font-size: 13px; font-weight: 750; text-decoration: none; }
 .drive-link:hover { text-decoration: underline; }
 .empty-state { padding: 32px 12px; color: var(--muted); text-align: center; font-size: 14px; }
@@ -206,7 +207,7 @@ input:focus, textarea:focus, .drop-zone:focus { border-color: var(--green); box-
   .card-wide { grid-column: auto; }
   .card { padding: 19px; border-radius: 15px; }
   .recent-item { align-items: flex-start; flex-wrap: wrap; }
-  .drive-link { margin-left: 51px; }
+  .capture-actions { width: 100%; margin-left: 51px; }
   .login-page { padding: 18px; }
   .login-card { padding: 34px 24px; }
 }

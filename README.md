@@ -58,6 +58,8 @@ Google authorization is separate from application login:
 
 The app creates `Work Capture/Notes`, `Work Capture/Images`, and `Work Capture/Files`. Recent captures are listed directly from those provider folders, so SQLite is not used.
 
+Recent captures expose **Download** using the `webContentLink` returned by Google Drive and **Open** using `webViewLink`. Both links go directly to Google Drive in a new protected tab; Work Capture does not retransmit file bytes or bypass provider/network restrictions.
+
 The Google refresh token is the only app datum that requires durable server-side persistence. It is encrypted with AES-256-GCM and stored in the minimal `storage_credentials` table created automatically through `DATABASE_URL`. Access tokens are not persisted. When Google omits a refresh token during a later authorization, the existing encrypted refresh token is retained.
 
 ## Google Cloud configuration

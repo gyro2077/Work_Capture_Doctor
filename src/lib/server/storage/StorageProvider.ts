@@ -8,6 +8,7 @@ export interface StoredFile {
   size: number | null;
   createdAt: string;
   webViewLink: string | null;
+  downloadUrl: string | null;
 }
 
 export interface UploadFileInput {
