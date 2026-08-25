@@ -56,6 +56,12 @@ export function assertUploadFile(value: unknown): asserts value is File {
   assertFileSize(value.size);
 }
 
+export function assertStorageFileId(value: unknown): asserts value is string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{10,256}$/.test(value)) {
+    throw new AppError('INVALID_INPUT', 'The file identifier is invalid.', 400);
+  }
+}
+
 export function formatNoteFilename(title: string, date = new Date()): string {
   const stamp = date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   return `${slugifyTitle(title)}-${stamp}.md`;

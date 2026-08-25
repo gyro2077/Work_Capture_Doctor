@@ -8,7 +8,11 @@ export interface StoredFile {
   size: number | null;
   createdAt: string;
   webViewLink: string | null;
-  downloadUrl: string | null;
+}
+
+export interface DownloadedFile {
+  metadata: StoredFile;
+  content: ReadableStream<Uint8Array>;
 }
 
 export interface UploadFileInput {
@@ -32,7 +36,10 @@ export interface StorageStatus {
 export interface StorageProvider {
   ensureFolders(): Promise<void>;
   uploadFile(input: UploadFileInput): Promise<StoredFile>;
+  downloadFile(id: string): Promise<DownloadedFile>;
   createTextFile(input: CreateTextFileInput): Promise<StoredFile>;
-  listRecentFiles(limit: number): Promise<StoredFile[]>;
+  listFiles(limit: number): Promise<StoredFile[]>;
+  getFileMetadata(id: string): Promise<StoredFile>;
+  deleteFile(id: string): Promise<void>;
   checkConnection(): Promise<StorageStatus>;
 }

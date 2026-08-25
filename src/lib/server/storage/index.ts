@@ -16,6 +16,7 @@ export function getStorageProvider(): StorageProvider {
 export type {
   CaptureType,
   CreateTextFileInput,
+  DownloadedFile,
   StorageProvider,
   StorageStatus,
   StoredFile,

@@ -1,6 +1,8 @@
 # Work Capture
 
-Work Capture is a small full-stack Astro 7 portal for storing authorized notes, files, and explicitly pasted images in a configured storage provider. Astro serves both the interface and API routes. It does not capture screens automatically, proxy blocked providers, tunnel traffic, or bypass network controls.
+Work Capture is a small full-stack Astro 7 portal for storing authorized notes, files, and explicitly pasted images in a configured storage provider. Astro serves both the interface and API routes. It does not capture screens automatically, tunnel traffic, or bypass network controls.
+
+Backend-mediated storage access is permitted as a standard application architecture when the configured storage provider and transfer are authorized in the deployment environment. Do not implement this architecture for the purpose of circumventing organizational network or data-transfer controls.
 
 ## Requirements
 
@@ -58,7 +60,9 @@ Google authorization is separate from application login:
 
 The app creates `Work Capture/Notes`, `Work Capture/Images`, and `Work Capture/Files`. Recent captures are listed directly from those provider folders, so SQLite is not used.
 
-Recent captures expose **Download** using the `webContentLink` returned by Google Drive and **Open** using `webViewLink`. Both links go directly to Google Drive in a new protected tab; Work Capture does not retransmit file bytes or bypass provider/network restrictions.
+Recent captures expose **Download** through the authenticated same-origin endpoint `/api/files/:id/download` and **Open** using the provider's `webViewLink`. Before returning bytes or metadata, the backend verifies that the requested file belongs to one of the folders managed by Work Capture. Provider credentials never reach the browser.
+
+The storage contract exposes `uploadFile()`, `downloadFile()`, `createTextFile()`, `listFiles()`, `getFileMetadata()`, and `deleteFile()`. Astro API routes remain responsible for session authentication, input validation, authorization, safe response headers, and consistent errors.
 
 The Google refresh token is the only app datum that requires durable server-side persistence. It is encrypted with AES-256-GCM and stored in the minimal `storage_credentials` table created automatically through `DATABASE_URL`. Access tokens are not persisted. When Google omits a refresh token during a later authorization, the existing encrypted refresh token is retained.
 
@@ -161,7 +165,7 @@ Confirm in Vercel Project Settings → Git that the repository matches the curre
 
 ## Production upload limit
 
-The server validates a 25 MB maximum and local development accepts files up to that value. Vercel Functions currently limit request and response bodies to 4.5 MB, so uploads larger than that cannot traverse `/api/upload` in production. Work Capture does not implement a proxy or bypass. Supporting larger production uploads requires an authorized provider-specific direct-upload design with short-lived credentials and a separate security review.
+The server validates a 25 MB maximum and local development accepts files up to that value. Vercel Functions currently limit request bodies to 4.5 MB, so uploads larger than that cannot traverse `/api/upload` in production. Supporting larger production uploads requires an authorized provider-specific direct-upload design with short-lived credentials and a separate security review. Downloads use a streamed server response and remain subject to Vercel runtime limits and quotas.
 
 ## Troubleshooting
 

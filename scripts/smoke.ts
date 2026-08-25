@@ -63,6 +63,9 @@ try {
   assert(protectedPage.status === 302, 'Unauthenticated dashboard did not redirect.');
   assert(protectedPage.headers.get('location') === '/login', 'Dashboard redirect target was not /login.');
 
+  const protectedDownload = await fetch(`${origin}/api/files/1ValidLookingDriveId/download`);
+  assert(protectedDownload.status === 401, 'Unauthenticated download did not return 401.');
+
   const wrongLogin = await fetch(`${origin}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: origin },
@@ -108,6 +111,17 @@ try {
   assert(!diagnosticText.includes(accessKeyHash), 'Diagnostics contain the access-key hash.');
   assert(!diagnosticText.includes(cookie), 'Diagnostics contain the session cookie.');
 
+  const invalidDownload = await fetch(`${origin}/api/files/not-valid/download`, {
+    headers: { Cookie: cookie },
+  });
+  assert(invalidDownload.status === 400, 'Invalid download file ID did not return 400.');
+
+  const invalidDelete = await fetch(`${origin}/api/files/not-valid`, {
+    method: 'DELETE',
+    headers: { Cookie: cookie, Origin: origin },
+  });
+  assert(invalidDelete.status === 400, 'Invalid delete file ID did not return 400.');
+
   const logout = await fetch(`${origin}/api/auth/logout`, {
     method: 'POST',
     headers: { Cookie: cookie, Origin: origin },
@@ -119,11 +133,13 @@ try {
   process.stdout.write('[OK] GET /api/health -> 200\n');
   process.stdout.write('[OK] GET /login -> 200\n');
   process.stdout.write('[OK] Unauthenticated dashboard -> /login\n');
+  process.stdout.write('[OK] Unauthenticated download -> 401\n');
   process.stdout.write('[OK] Incorrect access key -> 401\n');
   process.stdout.write('[OK] Correct access key -> authenticated dashboard\n');
   process.stdout.write('[OK] Empty upload -> FILE_REQUIRED\n');
   process.stdout.write('[OK] Invalid note -> 400\n');
   process.stdout.write('[OK] Authenticated diagnostics -> safe response\n');
+  process.stdout.write('[OK] Invalid download/delete IDs -> 400\n');
   process.stdout.write('[OK] Logout -> /login\n');
 } catch (error) {
   const message = error instanceof Error ? error.message : 'Unknown smoke-test failure.';

@@ -8,6 +8,7 @@ import { getStorageRefreshToken } from '../storage-credentials';
 import type {
   CaptureType,
   CreateTextFileInput,
+  DownloadedFile,
   StorageProvider,
   StorageStatus,
   StoredFile,
@@ -43,6 +44,11 @@ function isAuthorizationFailure(error: unknown): boolean {
   return value?.code === 401
     || value?.response?.status === 401
     || value?.response?.data?.error === 'invalid_grant';
+}
+
+function isNotFound(error: unknown): boolean {
+  const value = error as { code?: unknown; response?: { status?: unknown } };
+  return value?.code === 404 || value?.response?.status === 404;
 }
 
 export class GoogleDriveProvider implements StorageProvider {
@@ -106,6 +112,42 @@ export class GoogleDriveProvider implements StorageProvider {
     return this.folderPromise;
   }
 
+  private async getManagedFile(
+    drive: drive_v3.Drive,
+    folders: FolderIds,
+    id: string,
+  ): Promise<StoredFile> {
+    try {
+      const result = await drive.files.get({
+        fileId: id,
+        fields: 'id,name,mimeType,size,createdTime,webViewLink,parents,trashed',
+      });
+      const file = result.data;
+      const folder = FOLDERS.find((name) => file.parents?.includes(folders[name]));
+      if (file.trashed || !file.id || !file.name || !folder) {
+        throw new AppError('FILE_NOT_FOUND', 'The requested file was not found.', 404);
+      }
+      return {
+        id: file.id,
+        name: file.name,
+        type: mapType(folder),
+        mimeType: file.mimeType ?? 'application/octet-stream',
+        size: file.size ? Number(file.size) : null,
+        createdAt: file.createdTime ?? new Date(0).toISOString(),
+        webViewLink: file.webViewLink ?? null,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if (isAuthorizationFailure(error)) {
+        throw new AppError('STORAGE_NOT_CONNECTED', 'Storage authorization is invalid or expired.', 503);
+      }
+      if (isNotFound(error)) {
+        throw new AppError('FILE_NOT_FOUND', 'The requested file was not found.', 404);
+      }
+      throw new AppError('STORAGE_ERROR', 'File metadata could not be loaded.', 502, { cause: error });
+    }
+  }
+
   async ensureFolders(): Promise<void> {
     await this.getFolders();
   }
@@ -125,7 +167,7 @@ export class GoogleDriveProvider implements StorageProvider {
           appProperties: { workCaptureType: mapType(folder) },
         },
         media: { mimeType, body: Readable.from(content) },
-        fields: 'id,name,mimeType,size,createdTime,webViewLink,webContentLink',
+        fields: 'id,name,mimeType,size,createdTime,webViewLink',
       });
       if (!result.data.id || !result.data.name) {
         throw new AppError('STORAGE_ERROR', 'Storage returned an incomplete upload result.', 502);
@@ -138,7 +180,6 @@ export class GoogleDriveProvider implements StorageProvider {
         size: result.data.size ? Number(result.data.size) : content.byteLength,
         createdAt: result.data.createdTime ?? new Date().toISOString(),
         webViewLink: result.data.webViewLink ?? null,
-        downloadUrl: result.data.webContentLink ?? null,
       };
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -159,6 +200,54 @@ export class GoogleDriveProvider implements StorageProvider {
     );
   }
 
+  async getFileMetadata(id: string): Promise<StoredFile> {
+    const [drive, folders] = await Promise.all([this.getDriveClient(), this.getFolders()]);
+    return this.getManagedFile(drive, folders, id);
+  }
+
+  async downloadFile(id: string): Promise<DownloadedFile> {
+    const [drive, folders] = await Promise.all([this.getDriveClient(), this.getFolders()]);
+    const metadata = await this.getManagedFile(drive, folders, id);
+    if (metadata.mimeType.startsWith('application/vnd.google-apps.')) {
+      throw new AppError('DOWNLOAD_FAILED', 'This storage-native file cannot be downloaded directly.', 422);
+    }
+    try {
+      const result = await drive.files.get(
+        { fileId: id, alt: 'media' },
+        { responseType: 'stream' },
+      );
+      const nodeStream = result.data as unknown as Readable;
+      return {
+        metadata,
+        content: Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>,
+      };
+    } catch (error) {
+      if (isAuthorizationFailure(error)) {
+        throw new AppError('STORAGE_NOT_CONNECTED', 'Storage authorization is invalid or expired.', 503);
+      }
+      if (isNotFound(error)) {
+        throw new AppError('FILE_NOT_FOUND', 'The requested file was not found.', 404);
+      }
+      throw new AppError('DOWNLOAD_FAILED', 'The file could not be downloaded.', 502, { cause: error });
+    }
+  }
+
+  async deleteFile(id: string): Promise<void> {
+    const [drive, folders] = await Promise.all([this.getDriveClient(), this.getFolders()]);
+    await this.getManagedFile(drive, folders, id);
+    try {
+      await drive.files.delete({ fileId: id });
+    } catch (error) {
+      if (isAuthorizationFailure(error)) {
+        throw new AppError('STORAGE_NOT_CONNECTED', 'Storage authorization is invalid or expired.', 503);
+      }
+      if (isNotFound(error)) {
+        throw new AppError('FILE_NOT_FOUND', 'The requested file was not found.', 404);
+      }
+      throw new AppError('DELETE_FAILED', 'The file could not be deleted.', 502, { cause: error });
+    }
+  }
+
   createTextFile(input: CreateTextFileInput): Promise<StoredFile> {
     return this.createFile(
       input.name,
@@ -168,7 +257,7 @@ export class GoogleDriveProvider implements StorageProvider {
     );
   }
 
-  async listRecentFiles(limit: number): Promise<StoredFile[]> {
+  async listFiles(limit: number): Promise<StoredFile[]> {
     const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 30);
     try {
       const [drive, folders] = await Promise.all([this.getDriveClient(), this.getFolders()]);
@@ -177,7 +266,7 @@ export class GoogleDriveProvider implements StorageProvider {
           q: `'${escapeDriveQuery(folders[folder])}' in parents and trashed = false`,
           orderBy: 'createdTime desc',
           pageSize: safeLimit,
-          fields: 'files(id,name,mimeType,size,createdTime,webViewLink,webContentLink)',
+          fields: 'files(id,name,mimeType,size,createdTime,webViewLink)',
         });
         return (result.data.files ?? []).flatMap((file): StoredFile[] => {
           if (!file.id || !file.name) return [];
@@ -189,7 +278,6 @@ export class GoogleDriveProvider implements StorageProvider {
             size: file.size ? Number(file.size) : null,
             createdAt: file.createdTime ?? new Date(0).toISOString(),
             webViewLink: file.webViewLink ?? null,
-            downloadUrl: file.webContentLink ?? null,
           }];
         });
       }));

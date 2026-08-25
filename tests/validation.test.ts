@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_FILE_SIZE,
   assertFileSize,
+  assertStorageFileId,
   assertUploadFile,
   noteSchema,
   sanitizeFilename,
@@ -34,5 +35,13 @@ describe('upload validation', () => {
   it('rejects a missing or empty upload', () => {
     expect(() => assertUploadFile(null)).toThrow(/required/);
     expect(() => assertUploadFile(new File([], 'empty.txt', { type: 'text/plain' }))).toThrow(/empty/);
+  });
+});
+
+describe('storage file identifier validation', () => {
+  it('accepts Google Drive IDs and rejects path or query injection', () => {
+    expect(() => assertStorageFileId('1EsgwHf8JmYVzqAyP3muy53PFKyw-eZpT')).not.toThrow();
+    expect(() => assertStorageFileId('../secret')).toThrow(/identifier/);
+    expect(() => assertStorageFileId('file?id=token')).toThrow(/identifier/);
   });
 });
