@@ -13,6 +13,11 @@ const valid = {
   GOOGLE_CLIENT_SECRET: 'test-client-secret',
   GOOGLE_REDIRECT_URI: 'http://localhost:4000/api/auth/google/callback',
   GOOGLE_DRIVE_ROOT_FOLDER: 'Work Capture',
+  SMALL_UPLOAD_MAX_BYTES: '4000000',
+  MAX_FILE_SIZE_BYTES: '5368709120',
+  UPLOAD_CHUNK_SIZE: '8388608',
+  MAX_CONCURRENT_UPLOADS: '2',
+  MAX_UPLOAD_RETRIES: '3',
   PORT: '4000',
   NODE_ENV: 'test',
 };
@@ -22,6 +27,8 @@ describe('environment validation', () => {
     const env = parseEnv(valid);
     expect(env.PORT).toBe(4000);
     expect(env.STORAGE_PROVIDER).toBe('google-drive');
+    expect(env.SMALL_UPLOAD_MAX_BYTES).toBe(4_000_000);
+    expect(env.UPLOAD_CHUNK_SIZE).toBe(8_388_608);
   });
 
   it('fails clearly when a required secret is missing', () => {
@@ -34,5 +41,10 @@ describe('environment validation', () => {
       .toThrow(/GOOGLE_REDIRECT_URI/);
     expect(() => parseEnv({ ...valid, GOOGLE_REDIRECT_URI: 'https://example.test/api/auth/google/callback' }))
       .toThrow(/GOOGLE_REDIRECT_URI/);
+  });
+
+  it('rejects a Drive chunk size that is not a multiple of 256 KiB', () => {
+    expect(() => parseEnv({ ...valid, UPLOAD_CHUNK_SIZE: '1000000' }))
+      .toThrow(/UPLOAD_CHUNK_SIZE/);
   });
 });

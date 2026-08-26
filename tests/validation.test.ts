@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_FILE_SIZE,
   assertFileSize,
   assertStorageFileId,
   assertUploadFile,
@@ -27,14 +26,14 @@ describe('note validation', () => {
 });
 
 describe('upload validation', () => {
-  it('accepts exactly 25 MB and rejects larger files', () => {
-    expect(() => assertFileSize(MAX_FILE_SIZE)).not.toThrow();
-    expect(() => assertFileSize(MAX_FILE_SIZE + 1)).toThrow(/25 MB/);
+  it('accepts the configured maximum and rejects larger files', () => {
+    expect(() => assertFileSize(4_000_000, 4_000_000)).not.toThrow();
+    expect(() => assertFileSize(4_000_001, 4_000_000)).toThrow(/4000000 bytes/);
   });
 
   it('rejects a missing or empty upload', () => {
-    expect(() => assertUploadFile(null)).toThrow(/required/);
-    expect(() => assertUploadFile(new File([], 'empty.txt', { type: 'text/plain' }))).toThrow(/empty/);
+    expect(() => assertUploadFile(null, 4_000_000)).toThrow(/required/);
+    expect(() => assertUploadFile(new File([], 'empty.txt', { type: 'text/plain' }), 4_000_000)).toThrow(/empty/);
   });
 });
 

@@ -29,6 +29,15 @@ export const GET: APIRoute = async () => {
       googleClientSecretConfigured: true,
       redirectUri: env.GOOGLE_REDIRECT_URI,
     },
+    uploads: {
+      strategyConfigured: true,
+      smallUploadThresholdConfigured: true,
+      largeUploadProviderConfigured: env.STORAGE_PROVIDER === 'google-drive',
+      maximumFileSizeConfigured: true,
+      chunkSizeConfigured: true,
+      maximumConcurrentUploads: env.MAX_CONCURRENT_UPLOADS,
+      maximumRetries: env.MAX_UPLOAD_RETRIES,
+    },
   };
 
   try {

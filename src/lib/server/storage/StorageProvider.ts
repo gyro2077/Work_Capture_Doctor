@@ -22,6 +22,27 @@ export interface UploadFileInput {
   category: 'image' | 'file';
 }
 
+export interface InitializeUploadInput {
+  name: string;
+  mimeType: string;
+  size: number;
+  category: 'image' | 'file';
+}
+
+export interface UploadSession {
+  uploadId: string;
+  method: 'PUT' | 'POST';
+  uploadUrl: string;
+  headers?: Record<string, string>;
+  expiresAt?: string;
+  resumable: boolean;
+  chunkSize: number;
+}
+
+export interface CompleteUploadInput {
+  uploadId: string;
+}
+
 export interface CreateTextFileInput {
   name: string;
   content: string;
@@ -35,6 +56,9 @@ export interface StorageStatus {
 
 export interface StorageProvider {
   ensureFolders(): Promise<void>;
+  initializeUpload(input: InitializeUploadInput): Promise<UploadSession>;
+  completeUpload(input: CompleteUploadInput): Promise<StoredFile>;
+  abortUpload?(uploadId: string): Promise<void>;
   uploadFile(input: UploadFileInput): Promise<StoredFile>;
   downloadFile(id: string): Promise<DownloadedFile>;
   createTextFile(input: CreateTextFileInput): Promise<StoredFile>;

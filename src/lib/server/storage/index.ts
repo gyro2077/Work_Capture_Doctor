@@ -15,10 +15,13 @@ export function getStorageProvider(): StorageProvider {
 
 export type {
   CaptureType,
+  CompleteUploadInput,
   CreateTextFileInput,
   DownloadedFile,
+  InitializeUploadInput,
   StorageProvider,
   StorageStatus,
   StoredFile,
+  UploadSession,
   UploadFileInput,
 } from './StorageProvider';

@@ -97,6 +97,30 @@ try {
   const emptyPayload = await emptyUpload.json() as { error?: { code?: string } };
   assert(emptyPayload.error?.code === 'FILE_REQUIRED', 'Empty upload error code was not FILE_REQUIRED.');
 
+  const aboveSmallThreshold = new FormData();
+  aboveSmallThreshold.append(
+    'file',
+    new File([new Uint8Array(4 * 1024 * 1024 + 1)], 'large.bin', { type: 'application/octet-stream' }),
+  );
+  const routedLargeUpload = await fetch(`${origin}/api/upload`, {
+    method: 'POST',
+    headers: { Cookie: cookie, Origin: origin },
+    body: aboveSmallThreshold,
+  });
+  assert(routedLargeUpload.status === 413, 'Large multipart upload did not return 413.');
+  const routedLargePayload = await routedLargeUpload.json() as { error?: { code?: string } };
+  assert(
+    routedLargePayload.error?.code === 'UPLOAD_REQUIRES_RESUMABLE',
+    'Large multipart upload was not routed to the resumable flow.',
+  );
+
+  const invalidInitialization = await fetch(`${origin}/api/uploads/init`, {
+    method: 'POST',
+    headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'empty.bin', mimeType: 'application/octet-stream', size: 0 }),
+  });
+  assert(invalidInitialization.status === 400, 'Empty resumable upload initialization did not return 400.');
+
   const invalidNote = await fetch(`${origin}/api/note`, {
     method: 'POST',
     headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' },
@@ -137,6 +161,8 @@ try {
   process.stdout.write('[OK] Incorrect access key -> 401\n');
   process.stdout.write('[OK] Correct access key -> authenticated dashboard\n');
   process.stdout.write('[OK] Empty upload -> FILE_REQUIRED\n');
+  process.stdout.write('[OK] Large multipart upload -> resumable route required\n');
+  process.stdout.write('[OK] Invalid resumable initialization -> 400\n');
   process.stdout.write('[OK] Invalid note -> 400\n');
   process.stdout.write('[OK] Authenticated diagnostics -> safe response\n');
   process.stdout.write('[OK] Invalid download/delete IDs -> 400\n');

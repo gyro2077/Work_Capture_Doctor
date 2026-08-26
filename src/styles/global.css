@@ -38,7 +38,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   z-index: 10;
   backdrop-filter: blur(14px);
 }
-.brand, .header-actions, .drive-status, .card-heading, .heading-group, .file-summary, .recent-item { display: flex; align-items: center; }
+.brand, .header-actions, .drive-status, .card-heading, .heading-group, .recent-item { display: flex; align-items: center; }
 .brand { gap: 12px; }
 .brand-mark, .login-mark {
   display: grid;
@@ -143,16 +143,26 @@ input:focus, textarea:focus, .drop-zone:focus { border-color: var(--green); box-
 .drop-placeholder small { color: var(--muted); }
 .drop-placeholder .button { margin-top: 8px; }
 .drop-symbol { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--green-soft); color: var(--green); font-size: 22px !important; }
-.upload-preview { max-height: 210px; max-width: 100%; object-fit: contain; border-radius: 9px; }
-.file-summary { min-width: 0; gap: 10px; padding: 10px 12px; background: #f7f9f8; border-radius: 10px; }
-.file-summary > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.file-summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.file-summary small { color: var(--muted); margin-top: 3px; }
 .file-badge { padding: 5px 7px; border-radius: 6px; background: var(--blue-soft); color: #315ca8; font-size: 9px; font-weight: 850; letter-spacing: .08em; }
-.image-badge { background: var(--orange-soft); color: #9b5515; }
-.progress-track { height: 4px; overflow: hidden; border-radius: 999px; background: #e3e9e6; }
-.progress-track span { display: block; width: 35%; height: 100%; background: var(--green); border-radius: inherit; animation: progress 1s ease-in-out infinite alternate; }
-@keyframes progress { from { transform: translateX(-20%); } to { transform: translateX(240%); } }
+.selected-files { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.selected-files-heading { padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #f7f9f8; }
+.selected-files-heading > span:first-child { display: flex; flex-direction: column; gap: 2px; }
+.selected-files-heading strong { font-size: 13px; }
+.selected-files-heading small, .queue-summary { color: var(--muted); font-size: 12px; }
+.upload-file-list { margin: 0; padding: 0; list-style: none; }
+.upload-file-row { padding: 12px 14px; display: flex; align-items: center; gap: 11px; border-top: 1px solid #edf0ee; }
+.upload-file-row:first-child { border-top: 0; }
+.upload-file-row.status-completed { background: #f5fbf8; }
+.upload-file-row.status-failed { background: #fff8f8; }
+.upload-file-row.status-canceled { opacity: .7; }
+.upload-file-preview { width: 42px; height: 42px; flex: 0 0 auto; border-radius: 8px; object-fit: cover; background: #edf0ee; }
+.upload-file-details { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.upload-file-details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.upload-file-details small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.file-progress-track { height: 5px; margin: 3px 0; overflow: hidden; border-radius: 999px; background: #e3e9e6; }
+.file-progress-track span { display: block; width: 0; height: 100%; background: var(--green); border-radius: inherit; transition: width .12s linear; }
+.status-failed .file-progress-track span { background: var(--red); }
+.upload-file-status { min-height: 14px; }
 
 .recent-heading { justify-content: space-between; }
 .heading-group { gap: 13px; }
@@ -208,6 +218,10 @@ input:focus, textarea:focus, .drop-zone:focus { border-color: var(--green); box-
   .card { padding: 19px; border-radius: 15px; }
   .recent-item { align-items: flex-start; flex-wrap: wrap; }
   .capture-actions { width: 100%; margin-left: 51px; }
+  .selected-files-heading { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .upload-file-row { align-items: flex-start; flex-wrap: wrap; }
+  .upload-file-row .button { margin-left: 53px; }
+  .upload-file-details { width: calc(100% - 53px); }
   .login-page { padding: 18px; }
   .login-card { padding: 34px 24px; }
 }

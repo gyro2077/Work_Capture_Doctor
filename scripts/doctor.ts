@@ -55,6 +55,11 @@ if (!parsed.success) {
 } else {
   ok(`Redirect URI: ${parsed.data.GOOGLE_REDIRECT_URI}`);
   ok(`Storage provider: ${parsed.data.STORAGE_PROVIDER}`);
+  ok('Upload strategy configured (small + resumable direct)');
+  ok('Small upload threshold configured');
+  ok('Large upload provider configured');
+  ok('Maximum file size configured');
+  ok('Resumable chunk size configured');
 }
 
 const config = readFileSync('astro.config.mjs', 'utf8');

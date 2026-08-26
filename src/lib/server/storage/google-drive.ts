@@ -7,13 +7,17 @@ import { logger } from '../logger';
 import { getStorageRefreshToken } from '../storage-credentials';
 import type {
   CaptureType,
+  CompleteUploadInput,
   CreateTextFileInput,
   DownloadedFile,
+  InitializeUploadInput,
   StorageProvider,
   StorageStatus,
   StoredFile,
+  UploadSession,
   UploadFileInput,
 } from './StorageProvider';
+import { createUploadSessionToken, verifyUploadSessionToken } from '../upload-session';
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const FOLDERS = ['Notes', 'Images', 'Files'] as const;
@@ -54,14 +58,18 @@ function isNotFound(error: unknown): boolean {
 export class GoogleDriveProvider implements StorageProvider {
   private folderPromise: Promise<FolderIds> | undefined;
 
-  private async getDriveClient(): Promise<drive_v3.Drive> {
+  private async getOAuthClient(): Promise<ReturnType<typeof createOAuthClient>> {
     const refreshToken = await getStorageRefreshToken();
     if (!refreshToken) {
       throw new AppError('STORAGE_NOT_CONNECTED', 'Storage is not connected.', 503);
     }
     const oauthClient = createOAuthClient();
     oauthClient.setCredentials({ refresh_token: refreshToken });
-    return google.drive({ version: 'v3', auth: oauthClient });
+    return oauthClient;
+  }
+
+  private async getDriveClient(): Promise<drive_v3.Drive> {
+    return google.drive({ version: 'v3', auth: await this.getOAuthClient() });
   }
 
   private async findOrCreateFolder(
@@ -150,6 +158,93 @@ export class GoogleDriveProvider implements StorageProvider {
 
   async ensureFolders(): Promise<void> {
     await this.getFolders();
+  }
+
+  async initializeUpload(input: InitializeUploadInput): Promise<UploadSession> {
+    try {
+      const [oauthClient, drive, folders] = await Promise.all([
+        this.getOAuthClient(),
+        this.getDriveClient(),
+        this.getFolders(),
+      ]);
+      const generated = await drive.files.generateIds({ count: 1, space: 'drive', type: 'files' });
+      const fileId = generated.data.ids?.[0];
+      if (!fileId) {
+        throw new AppError('UPLOAD_INITIALIZATION_FAILED', 'Storage could not initialize the upload.', 502);
+      }
+      const accessToken = (await oauthClient.getAccessToken()).token;
+      if (!accessToken) {
+        throw new AppError('STORAGE_NOT_CONNECTED', 'Storage authorization is invalid or expired.', 503);
+      }
+      const folder = input.category === 'image' ? 'Images' : 'Files';
+      const endpoint = new URL('https://www.googleapis.com/upload/drive/v3/files');
+      endpoint.searchParams.set('uploadType', 'resumable');
+      endpoint.searchParams.set('fields', 'id,name,mimeType,size,createdTime,webViewLink,parents');
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': input.mimeType,
+          'X-Upload-Content-Length': String(input.size),
+        },
+        body: JSON.stringify({
+          id: fileId,
+          name: input.name,
+          parents: [folders[folder]],
+          appProperties: { workCaptureType: mapType(folder) },
+        }),
+      });
+      const uploadUrl = response.headers.get('location');
+      if (!response.ok || !uploadUrl) {
+        throw new AppError('UPLOAD_INITIALIZATION_FAILED', 'Storage could not initialize the upload.', 502);
+      }
+      const session = createUploadSessionToken({
+        provider: 'google-drive',
+        fileId,
+        name: input.name,
+        mimeType: input.mimeType,
+        size: input.size,
+        category: input.category,
+      });
+      logger.info('UPLOAD', 'Resumable upload initialized');
+      return {
+        uploadId: session.token,
+        method: 'PUT',
+        uploadUrl,
+        expiresAt: session.expiresAt,
+        resumable: true,
+        chunkSize: getEnv().UPLOAD_CHUNK_SIZE,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if (isAuthorizationFailure(error)) {
+        throw new AppError('STORAGE_NOT_CONNECTED', 'Storage authorization is invalid or expired.', 503);
+      }
+      throw new AppError('UPLOAD_INITIALIZATION_FAILED', 'Storage could not initialize the upload.', 502, { cause: error });
+    }
+  }
+
+  async completeUpload(input: CompleteUploadInput): Promise<StoredFile> {
+    const expected = verifyUploadSessionToken(input.uploadId);
+    try {
+      const result = await this.getFileMetadata(expected.fileId);
+      if (
+        result.name !== expected.name
+        || result.mimeType !== expected.mimeType
+        || result.size !== expected.size
+        || result.type !== expected.category
+      ) {
+        throw new AppError('UPLOAD_INCOMPLETE', 'The uploaded file could not be verified.', 409);
+      }
+      logger.info('UPLOAD', 'Resumable upload verified');
+      return result;
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'FILE_NOT_FOUND') {
+        throw new AppError('UPLOAD_INCOMPLETE', 'The upload has not completed in storage.', 409);
+      }
+      throw error;
+    }
   }
 
   private async createFile(

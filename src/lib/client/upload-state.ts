@@ -1,15 +1,21 @@
-export function fileFromInput(input: Pick<HTMLInputElement, 'files'>): File | null {
-  return input.files?.[0] ?? null;
+export type UploadStrategy = 'small' | 'resumable';
+
+export function filesFromInput(input: Pick<HTMLInputElement, 'files'>): File[] {
+  return input.files ? Array.from(input.files) : [];
 }
 
-export function fileFromDrop(dataTransfer: Pick<DataTransfer, 'files'> | null): File | null {
-  return dataTransfer?.files?.[0] ?? null;
+export function filesFromDrop(dataTransfer: Pick<DataTransfer, 'files'> | null): File[] {
+  return dataTransfer?.files ? Array.from(dataTransfer.files) : [];
 }
 
-export function fileFromPaste(items: ArrayLike<DataTransferItem> | null): File | null {
-  if (!items) return null;
-  const image = Array.from(items).find((item) => item.type.startsWith('image/'));
-  return image?.getAsFile() ?? null;
+export function filesFromPaste(items: ArrayLike<DataTransferItem> | null): File[] {
+  if (!items) return [];
+  return Array.from(items)
+    .filter((item) => item.type.startsWith('image/'))
+    .flatMap((item) => {
+      const file = item.getAsFile();
+      return file ? [file] : [];
+    });
 }
 
 export function clipboardFilename(mimeType: string, date = new Date()): string {
@@ -27,6 +33,10 @@ export function normalizeClipboardFile(file: File, date = new Date()): File {
   });
 }
 
+export function normalizeClipboardFiles(files: File[], date = new Date()): File[] {
+  return files.map((file, index) => normalizeClipboardFile(file, new Date(date.getTime() + index * 1000)));
+}
+
 export function buildUploadFormData(file: File): FormData {
   const body = new FormData();
   body.append('file', file, file.name);
@@ -34,8 +44,21 @@ export function buildUploadFormData(file: File): FormData {
   return body;
 }
 
+export function selectUploadStrategy(size: number, smallUploadMaximum: number): UploadStrategy {
+  return size <= smallUploadMaximum ? 'small' : 'resumable';
+}
+
+export function validateClientFile(file: File, maximumBytes: number): string | null {
+  if (file.size === 0) return 'The file is empty.';
+  if (file.size > maximumBytes) return `The file exceeds the configured maximum of ${formatFileSize(maximumBytes)}.`;
+  if (!file.type.trim()) return 'The browser could not determine this file MIME type.';
+  return null;
+}
+
 export function formatFileSize(size: number): string {
   if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+  if (size < 1024 ** 2) return `${(size / 1024).toFixed(1)} KB`;
+  if (size < 1024 ** 3) return `${(size / 1024 ** 2).toFixed(1)} MB`;
+  if (size < 1024 ** 4) return `${(size / 1024 ** 3).toFixed(2)} GB`;
+  return `${(size / 1024 ** 4).toFixed(2)} TB`;
 }

@@ -3,12 +3,21 @@ import { errorResponse, AppError } from '../../lib/server/errors';
 import { logger } from '../../lib/server/logger';
 import { getStorageProvider } from '../../lib/server/storage';
 import { assertUploadFile, sanitizeFilename, uploadFieldsSchema } from '../../lib/server/validation';
+import { getEnv } from '../../lib/server/env';
 
 export const POST: APIRoute = async ({ request }) => {
   try {
     const form = await request.formData();
     const file = form.get('file');
-    assertUploadFile(file);
+    const env = getEnv();
+    assertUploadFile(file, env.MAX_FILE_SIZE_BYTES);
+    if (file.size > env.SMALL_UPLOAD_MAX_BYTES) {
+      throw new AppError(
+        'UPLOAD_REQUIRES_RESUMABLE',
+        'This file must use the resumable upload flow.',
+        413,
+      );
+    }
     const fields = uploadFieldsSchema.safeParse({
       title: typeof form.get('title') === 'string' && form.get('title') !== '' ? form.get('title') : undefined,
       category: typeof form.get('category') === 'string' && form.get('category') !== '' ? form.get('category') : undefined,

@@ -1,65 +1,96 @@
-<section class="card" aria-labelledby="upload-heading">
+---
+import { getEnv } from '../lib/server/env';
+
+const env = getEnv();
+---
+
+<section
+  class="card"
+  id="upload-card"
+  aria-labelledby="upload-heading"
+  data-small-upload-max={env.SMALL_UPLOAD_MAX_BYTES}
+  data-max-file-size={env.MAX_FILE_SIZE_BYTES}
+  data-max-concurrent={env.MAX_CONCURRENT_UPLOADS}
+  data-max-retries={env.MAX_UPLOAD_RETRIES}
+>
   <div class="card-heading">
     <span class="card-icon upload-icon" aria-hidden="true">↑</span>
     <div>
       <h2 id="upload-heading">Upload</h2>
-      <p>Choose, drop, or paste a file. Up to 25 MB locally.</p>
+      <p>Choose or drop multiple files. Images can also be pasted.</p>
     </div>
   </div>
   <form id="upload-form" class="stack">
     <label class="drop-zone state-normal" id="upload-drop-zone" tabindex="0">
-      <input id="upload-file" name="file" type="file" />
-      <div id="upload-placeholder" class="drop-placeholder">
+      <input id="upload-file" name="file" type="file" multiple />
+      <div class="drop-placeholder">
         <span class="drop-symbol" aria-hidden="true">＋</span>
-        <strong>Drop a file here</strong>
-        <span>or click to choose</span>
-        <small>You can also paste an image with Ctrl+V</small>
-        <span class="button button-ghost" aria-hidden="true">Choose file</span>
+        <strong>Drop files here</strong>
+        <span>or click to choose files</span>
+        <small>Images can also be pasted with Ctrl+V</small>
+        <span class="button button-ghost" aria-hidden="true">Choose files</span>
       </div>
-      <img id="upload-preview" class="upload-preview" alt="Selected image preview" hidden />
     </label>
-    <div class="file-summary" id="upload-summary" hidden>
-      <span class="file-badge" id="upload-badge" aria-hidden="true">FILE</span>
-      <span><strong id="upload-name"></strong><small id="upload-meta"></small></span>
+
+    <div class="selected-files" id="selected-files" hidden>
+      <div class="selected-files-heading">
+        <span><strong id="selected-count"></strong><small id="selected-total"></small></span>
+        <span class="queue-summary" id="queue-summary"></span>
+      </div>
+      <ul class="upload-file-list" id="upload-file-list"></ul>
     </div>
-    <div class="progress-track" id="upload-progress" hidden><span></span></div>
+
     <div class="form-footer">
       <span class="inline-status" id="upload-status" aria-live="polite"></span>
-      <button class="button button-ghost" id="upload-remove" type="button" hidden>Remove</button>
-      <button class="button button-primary" type="submit" disabled>Upload</button>
+      <button class="button button-ghost" id="upload-clear" type="button" hidden>Clear</button>
+      <button class="button button-primary" type="submit" disabled>Upload all</button>
     </div>
   </form>
 </section>
 
 <script>
   import { apiRequest, refreshRecentFiles, showToast } from '../lib/client/api';
+  import { uploadResumableFile, uploadSmallFile, type ResumableUploadSession } from '../lib/client/resumable-upload';
+  import { UploadQueue, type UploadQueueItem } from '../lib/client/upload-queue';
   import {
-    buildUploadFormData,
-    fileFromDrop,
-    fileFromInput,
-    fileFromPaste,
+    filesFromDrop,
+    filesFromInput,
+    filesFromPaste,
     formatFileSize,
-    normalizeClipboardFile,
+    normalizeClipboardFiles,
+    selectUploadStrategy,
+    validateClientFile,
   } from '../lib/client/upload-state';
 
+  interface InitializeResponse {
+    ok: true;
+    upload: ResumableUploadSession;
+  }
+
+  const card = document.querySelector<HTMLElement>('#upload-card');
   const form = document.querySelector<HTMLFormElement>('#upload-form');
   const fileInput = document.querySelector<HTMLInputElement>('#upload-file');
   const dropZone = document.querySelector<HTMLElement>('#upload-drop-zone');
-  const placeholder = document.querySelector<HTMLElement>('#upload-placeholder');
-  const preview = document.querySelector<HTMLImageElement>('#upload-preview');
-  const summary = document.querySelector<HTMLElement>('#upload-summary');
-  const name = document.querySelector<HTMLElement>('#upload-name');
-  const meta = document.querySelector<HTMLElement>('#upload-meta');
-  const badge = document.querySelector<HTMLElement>('#upload-badge');
-  const progress = document.querySelector<HTMLElement>('#upload-progress');
+  const selectedContainer = document.querySelector<HTMLElement>('#selected-files');
+  const selectedCount = document.querySelector<HTMLElement>('#selected-count');
+  const selectedTotal = document.querySelector<HTMLElement>('#selected-total');
+  const queueSummary = document.querySelector<HTMLElement>('#queue-summary');
+  const fileList = document.querySelector<HTMLUListElement>('#upload-file-list');
   const status = document.querySelector<HTMLElement>('#upload-status');
-  const removeButton = document.querySelector<HTMLButtonElement>('#upload-remove');
+  const clearButton = document.querySelector<HTMLButtonElement>('#upload-clear');
   const uploadButton = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
 
-  let selectedFile: File | null = null;
-  let previewUrl: string | null = null;
+  const smallUploadMaximum = Number(card?.dataset.smallUploadMax ?? 0);
+  const maximumFileSize = Number(card?.dataset.maxFileSize ?? 0);
+  const maximumConcurrent = Number(card?.dataset.maxConcurrent ?? 2);
+  const maximumRetries = Number(card?.dataset.maxRetries ?? 3);
+
+  let selectedFiles: File[] = [];
+  let queue: UploadQueue | null = null;
+  let queueItems: readonly UploadQueueItem[] = [];
   let uploading = false;
   let dragDepth = 0;
+  const previewUrls = new Map<File, string>();
 
   function setZoneState(state: 'normal' | 'dragging' | 'file-selected' | 'uploading' | 'success' | 'error') {
     dropZone?.classList.remove(
@@ -68,54 +99,154 @@
     dropZone?.classList.add(`state-${state}`);
   }
 
-  function setSelectedFile(file: File | null) {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = null;
-    selectedFile = file;
-
-    if (!file) {
-      summary?.setAttribute('hidden', '');
-      removeButton?.setAttribute('hidden', '');
-      preview?.setAttribute('hidden', '');
-      placeholder?.removeAttribute('hidden');
-      if (fileInput) fileInput.value = '';
-      if (uploadButton) uploadButton.disabled = true;
-      setZoneState('normal');
-      return;
-    }
-
-    if (status && !uploading) status.textContent = '';
-
-    summary?.removeAttribute('hidden');
-    removeButton?.removeAttribute('hidden');
-    if (name) name.textContent = file.name;
-    if (meta) meta.textContent = `${file.type || 'Unknown type'} · ${formatFileSize(file.size)}`;
-    if (badge) {
-      badge.textContent = file.type.startsWith('image/') ? 'IMG' : 'FILE';
-      badge.classList.toggle('image-badge', file.type.startsWith('image/'));
-    }
-    if (file.type.startsWith('image/') && preview) {
-      previewUrl = URL.createObjectURL(file);
-      preview.src = previewUrl;
-      preview.removeAttribute('hidden');
-      placeholder?.setAttribute('hidden', '');
-    } else {
-      preview?.setAttribute('hidden', '');
-      placeholder?.removeAttribute('hidden');
-    }
-    if (uploadButton) uploadButton.disabled = uploading;
-    setZoneState('file-selected');
+  function releasePreviews() {
+    for (const url of previewUrls.values()) URL.revokeObjectURL(url);
+    previewUrls.clear();
   }
 
-  fileInput?.addEventListener('change', () => {
-    if (!uploading) setSelectedFile(fileFromInput(fileInput));
-  });
+  function fileValidation(file: File): string | null {
+    return validateClientFile(file, maximumFileSize);
+  }
+
+  function currentItems(): readonly UploadQueueItem[] {
+    if (queueItems.length > 0) return queueItems;
+    return selectedFiles.map((file, index) => ({
+      id: `selected-${index}`,
+      file,
+      status: 'queued' as const,
+      uploadedBytes: 0,
+      error: fileValidation(file) ?? undefined,
+    }));
+  }
+
+  function statusLabel(item: UploadQueueItem): string {
+    if (item.error) return item.error;
+    switch (item.status) {
+      case 'queued': return 'Queued';
+      case 'initializing': return 'Initializing…';
+      case 'uploading': return 'Uploading…';
+      case 'paused': return 'Retrying safely…';
+      case 'completed': return 'Completed ✓';
+      case 'failed': return 'Failed';
+      case 'canceled': return 'Canceled';
+    }
+  }
+
+  function renderFiles() {
+    if (!fileList) return;
+    fileList.replaceChildren();
+    const items = currentItems();
+    for (const [index, item] of items.entries()) {
+      const row = document.createElement('li');
+      row.className = `upload-file-row status-${item.status}${item.error ? ' status-failed' : ''}`;
+
+      if (item.file.type.startsWith('image/')) {
+        let previewUrl = previewUrls.get(item.file);
+        if (!previewUrl) {
+          previewUrl = URL.createObjectURL(item.file);
+          previewUrls.set(item.file, previewUrl);
+        }
+        const image = document.createElement('img');
+        image.className = 'upload-file-preview';
+        image.src = previewUrl;
+        image.alt = '';
+        row.append(image);
+      } else {
+        const badge = document.createElement('span');
+        badge.className = 'file-badge';
+        badge.textContent = 'FILE';
+        row.append(badge);
+      }
+
+      const details = document.createElement('div');
+      details.className = 'upload-file-details';
+      const name = document.createElement('strong');
+      name.textContent = item.file.name;
+      const meta = document.createElement('small');
+      meta.textContent = `${item.file.type || 'Unknown type'} · ${formatFileSize(item.file.size)}`;
+      const progress = document.createElement('div');
+      progress.className = 'file-progress-track';
+      const progressValue = document.createElement('span');
+      const percentage = item.file.size > 0 ? Math.min(100, Math.round(item.uploadedBytes / item.file.size * 100)) : 0;
+      progressValue.style.width = `${percentage}%`;
+      progress.append(progressValue);
+      const transfer = document.createElement('small');
+      transfer.className = 'upload-file-status';
+      const bytes = item.status === 'uploading' || item.status === 'paused'
+        ? `${formatFileSize(item.uploadedBytes)} / ${formatFileSize(item.file.size)} · ${percentage}% · `
+        : '';
+      transfer.textContent = `${bytes}${statusLabel(item)}`;
+      details.append(name, meta, progress, transfer);
+      row.append(details);
+
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'button button-ghost button-small';
+      if (uploading && !['completed', 'failed', 'canceled'].includes(item.status)) {
+        action.textContent = 'Cancel';
+        action.dataset.cancelId = item.id;
+      } else if (!uploading && queueItems.length === 0) {
+        action.textContent = 'Remove';
+        action.dataset.removeIndex = String(index);
+      } else {
+        action.textContent = item.status === 'completed' ? 'Done' : item.status === 'failed' ? 'Failed' : 'Canceled';
+        action.disabled = true;
+      }
+      row.append(action);
+      fileList.append(row);
+    }
+  }
+
+  function render() {
+    const hasFiles = selectedFiles.length > 0;
+    selectedContainer?.toggleAttribute('hidden', !hasFiles);
+    clearButton?.toggleAttribute('hidden', !hasFiles);
+    if (selectedCount) selectedCount.textContent = `${selectedFiles.length} ${selectedFiles.length === 1 ? 'file' : 'files'} selected`;
+    if (selectedTotal) selectedTotal.textContent = `Total: ${formatFileSize(selectedFiles.reduce((total, file) => total + file.size, 0))}`;
+
+    const items = currentItems();
+    const counts = items.reduce<Record<string, number>>((result, item) => {
+      result[item.status] = (result[item.status] ?? 0) + 1;
+      return result;
+    }, {});
+    if (queueSummary) {
+      queueSummary.textContent = uploading
+        ? `${counts.uploading ?? 0} uploading · ${counts.queued ?? 0} queued`
+        : '';
+    }
+    renderFiles();
+
+    const invalid = selectedFiles.some((file) => fileValidation(file));
+    if (fileInput) fileInput.disabled = uploading;
+    if (clearButton) clearButton.disabled = uploading;
+    if (uploadButton) {
+      uploadButton.disabled = uploading || !hasFiles || invalid || queueItems.length > 0;
+      uploadButton.textContent = uploading ? 'Uploading…' : 'Upload all';
+    }
+    if (uploading) setZoneState('uploading');
+    else if (hasFiles) setZoneState(invalid ? 'error' : 'file-selected');
+    else setZoneState('normal');
+  }
+
+  function setSelectedFiles(files: File[]) {
+    if (uploading) return;
+    releasePreviews();
+    selectedFiles = [...files];
+    queue = null;
+    queueItems = [];
+    if (fileInput) fileInput.value = '';
+    if (status) status.textContent = '';
+    const invalid = selectedFiles.find((file) => fileValidation(file));
+    if (invalid && status) status.textContent = `${invalid.name}: ${fileValidation(invalid)}`;
+    render();
+  }
+
+  fileInput?.addEventListener('change', () => setSelectedFiles(filesFromInput(fileInput)));
 
   dropZone?.addEventListener('dragenter', (event) => {
     event.preventDefault();
-    if (uploading) return;
     dragDepth += 1;
-    setZoneState('dragging');
+    if (!uploading) setZoneState('dragging');
   });
   dropZone?.addEventListener('dragover', (event) => {
     event.preventDefault();
@@ -125,76 +256,117 @@
   dropZone?.addEventListener('dragleave', (event) => {
     event.preventDefault();
     dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0 && !uploading) setZoneState(selectedFile ? 'file-selected' : 'normal');
+    if (dragDepth === 0 && !uploading) setZoneState(selectedFiles.length ? 'file-selected' : 'normal');
   });
   dropZone?.addEventListener('drop', (event) => {
     event.preventDefault();
     dragDepth = 0;
-    if (!uploading) setSelectedFile(fileFromDrop(event.dataTransfer));
+    if (!uploading) setSelectedFiles(filesFromDrop(event.dataTransfer));
   });
 
   document.addEventListener('paste', (event) => {
     if (uploading) return;
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return;
-    const pasted = fileFromPaste(event.clipboardData?.items ?? null);
-    if (!pasted) return;
+    const pasted = normalizeClipboardFiles(filesFromPaste(event.clipboardData?.items ?? null));
+    if (pasted.length === 0) return;
     event.preventDefault();
-    setSelectedFile(normalizeClipboardFile(pasted));
-    showToast('Clipboard image selected. Review it, then press Upload.');
+    setSelectedFiles([...selectedFiles, ...pasted]);
+    showToast(`${pasted.length} clipboard ${pasted.length === 1 ? 'image' : 'images'} selected.`);
   });
 
-  removeButton?.addEventListener('click', () => {
-    if (!uploading) {
-      if (status) status.textContent = '';
-      setSelectedFile(null);
+  fileList?.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (!button) return;
+    const cancelId = button.dataset.cancelId;
+    if (cancelId) {
+      queue?.cancel(cancelId);
+      return;
+    }
+    const removeIndex = Number(button.dataset.removeIndex);
+    if (!uploading && Number.isInteger(removeIndex)) {
+      setSelectedFiles(selectedFiles.filter((_, index) => index !== removeIndex));
     }
   });
 
+  clearButton?.addEventListener('click', () => setSelectedFiles([]));
+
   form?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (uploading) return;
-    if (!selectedFile) {
-      if (status) status.textContent = 'Select a file first.';
-      setZoneState('error');
+    if (uploading || selectedFiles.length === 0) return;
+    const invalid = selectedFiles.find((file) => fileValidation(file));
+    if (invalid) {
+      showToast(`${invalid.name}: ${fileValidation(invalid)}`, 'error');
       return;
     }
 
     uploading = true;
-    const fileToUpload = selectedFile;
-    const body = buildUploadFormData(fileToUpload);
-    if (uploadButton) {
-      uploadButton.disabled = true;
-      uploadButton.textContent = 'Uploading…';
-    }
-    if (fileInput) fileInput.disabled = true;
-    if (removeButton) removeButton.disabled = true;
-    progress?.removeAttribute('hidden');
-    if (status) status.textContent = 'Uploading…';
-    setZoneState('uploading');
+    if (status) status.textContent = 'Preparing upload queue…';
+    queue = new UploadQueue(selectedFiles, {
+      concurrency: maximumConcurrent,
+      onChange: (items) => {
+        queueItems = items;
+        render();
+      },
+      worker: async (file, context) => {
+        const strategy = selectUploadStrategy(file.size, smallUploadMaximum);
+        if (strategy === 'small') {
+          context.update({ status: 'uploading', uploadedBytes: 0 });
+          await uploadSmallFile(file, {
+            signal: context.signal,
+            onProgress: (uploadedBytes) => context.update({ status: 'uploading', uploadedBytes }),
+          });
+          return;
+        }
+
+        context.update({ status: 'initializing', uploadedBytes: 0 });
+        const initialized = await apiRequest<InitializeResponse>('/api/uploads/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, mimeType: file.type, size: file.size }),
+          signal: context.signal,
+        });
+        context.update({ uploadId: initialized.upload.id, expiresAt: initialized.upload.expiresAt });
+        await uploadResumableFile(file, {
+          session: initialized.upload,
+          signal: context.signal,
+          maximumRetries,
+          onState: (state) => context.update({ status: state }),
+          onProgress: (uploadedBytes) => context.update({ uploadedBytes }),
+        });
+        context.update({ status: 'initializing', uploadedBytes: file.size });
+        await apiRequest('/api/uploads/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uploadId: initialized.upload.id }),
+          signal: context.signal,
+        });
+      },
+    });
+    render();
 
     try {
-      await apiRequest('/api/upload', { method: 'POST', body });
-      setZoneState('success');
-      if (status) status.textContent = 'Uploaded ✓';
-      showToast('File uploaded.');
-      setSelectedFile(null);
-      setZoneState('success');
-      refreshRecentFiles();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'The file could not be uploaded.';
-      if (status) status.textContent = 'Error';
-      setZoneState('error');
-      showToast(message, 'error');
+      await queue.start();
+      const finalItems = queue.snapshot();
+      const completed = finalItems.filter((item) => item.status === 'completed').length;
+      const failed = finalItems.filter((item) => item.status === 'failed').length;
+      const canceled = finalItems.filter((item) => item.status === 'canceled').length;
+      if (completed > 0) refreshRecentFiles();
+      if (failed > 0) {
+        showToast(`${completed} completed, ${failed} failed${canceled ? `, ${canceled} canceled` : ''}.`, 'error');
+        if (status) status.textContent = 'Some uploads failed.';
+        setZoneState('error');
+      } else {
+        showToast(`${completed} ${completed === 1 ? 'file' : 'files'} uploaded.`);
+        if (status) status.textContent = canceled ? `${completed} completed · ${canceled} canceled` : 'All files uploaded ✓';
+        setZoneState('success');
+      }
     } finally {
       uploading = false;
-      progress?.setAttribute('hidden', '');
-      if (fileInput) fileInput.disabled = false;
-      if (removeButton) removeButton.disabled = false;
-      if (uploadButton) {
-        uploadButton.disabled = !selectedFile;
-        uploadButton.textContent = 'Upload';
-      }
+      render();
     }
   });
+
+  window.addEventListener('beforeunload', releasePreviews);
+  render();
 </script>

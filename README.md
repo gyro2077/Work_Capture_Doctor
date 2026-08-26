@@ -62,7 +62,31 @@ The app creates `Work Capture/Notes`, `Work Capture/Images`, and `Work Capture/F
 
 Recent captures expose **Download** through the authenticated same-origin endpoint `/api/files/:id/download` and **Open** using the provider's `webViewLink`. Before returning bytes or metadata, the backend verifies that the requested file belongs to one of the folders managed by Work Capture. Provider credentials never reach the browser.
 
-The storage contract exposes `uploadFile()`, `downloadFile()`, `createTextFile()`, `listFiles()`, `getFileMetadata()`, and `deleteFile()`. Astro API routes remain responsible for session authentication, input validation, authorization, safe response headers, and consistent errors.
+The storage contract exposes `initializeUpload()`, `completeUpload()`, optional `abortUpload()`, `uploadFile()`, `downloadFile()`, `createTextFile()`, `listFiles()`, `getFileMetadata()`, and `deleteFile()`. Astro API routes remain responsible for session authentication, input validation, authorization, safe response headers, and consistent errors.
+
+### Upload architecture
+
+Uploads use separate control and data planes. Every operation starts from the authenticated Work Capture UI, and permanent Google credentials remain server-side.
+
+Small file:
+
+```text
+Browser -> authenticated /api/upload on Vercel -> StorageProvider
+```
+
+Large file:
+
+```text
+Browser -> authenticated /api/uploads/init on Vercel
+        <- short-lived, upload-specific resumable session
+Browser -> binary chunks directly to the authorized StorageProvider
+Browser -> authenticated /api/uploads/complete on Vercel
+Vercel -> verifies the preassigned file ID, folder, name, MIME, and size in StorageProvider
+```
+
+Large file bytes never cross a Vercel Function. The client uses `Blob.slice()` and Google Drive resumable uploads with chunk sizes that are multiples of 256 KiB. The browser holds the temporary upload session only for the current queue; it never receives the OAuth refresh token, general access token, client secret, database credential, or session secret.
+
+The queue defaults to two concurrent files. Progress comes from bytes transferred by the browser, not a timer. Network errors, HTTP 429, and HTTP 5xx responses use bounded retries; before continuing, the client queries the provider-confirmed offset so it does not blindly restart at byte zero. Cancel uses an independent `AbortController` per file and does not interrupt other queue items. Refreshing the page discards browser `File` handles, so the user must select those files again.
 
 The Google refresh token is the only app datum that requires durable server-side persistence. It is encrypted with AES-256-GCM and stored in the minimal `storage_credentials` table created automatically through `DATABASE_URL`. Access tokens are not persisted. When Google omits a refresh token during a later authorization, the existing encrypted refresh token is retained.
 
@@ -100,6 +124,16 @@ Required for the Google Drive provider:
 - `GOOGLE_REDIRECT_URI`
 - `GOOGLE_DRIVE_ROOT_FOLDER`
 
+Upload configuration:
+
+- `SMALL_UPLOAD_MAX_BYTES`
+- `MAX_FILE_SIZE_BYTES`
+- `UPLOAD_CHUNK_SIZE`
+- `MAX_CONCURRENT_UPLOADS`
+- `MAX_UPLOAD_RETRIES`
+
+`SMALL_UPLOAD_MAX_BYTES` must remain below Vercel's Function request limit after multipart overhead. `UPLOAD_CHUNK_SIZE` must be a multiple of 256 KiB. `MAX_FILE_SIZE_BYTES` is an application ceiling, not a promise that every browser, network, account, or storage provider can complete that size.
+
 Local-only configuration:
 
 - `PORT` must be `4000`.
@@ -115,7 +149,7 @@ npm run smoke
 npm run doctor
 ```
 
-Tests cover access-key verification, signed sessions, input/drop/paste selection, multipart construction, empty and oversized uploads, filename sanitization, note validation, environment validation, and AES-256-GCM encryption.
+Tests cover access-key verification, signed sessions and upload tokens, multiple input/drop/paste selection, multipart construction, small/resumable strategy selection, queue concurrency and cancellation, retry policy, empty and oversized uploads, filename sanitization, note validation, environment validation, and AES-256-GCM encryption.
 
 The local smoke test starts an isolated port-4000 server with disposable test-only configuration and verifies health, login rendering, protected redirects, failed and successful access-key login, empty-upload rejection, dashboard rendering, and logout. It does not contact Google or the credential database.
 
@@ -151,6 +185,11 @@ vercel env add GOOGLE_CLIENT_ID production
 vercel env add GOOGLE_CLIENT_SECRET production
 vercel env add GOOGLE_REDIRECT_URI production
 vercel env add GOOGLE_DRIVE_ROOT_FOLDER production
+vercel env add SMALL_UPLOAD_MAX_BYTES production
+vercel env add MAX_FILE_SIZE_BYTES production
+vercel env add UPLOAD_CHUNK_SIZE production
+vercel env add MAX_CONCURRENT_UPLOADS production
+vercel env add MAX_UPLOAD_RETRIES production
 ```
 
 Repeat with `preview` only if preview deployments must be operational. Preview OAuth needs a deliberate callback strategy; do not assume a changing preview URL is registered or safe.
@@ -163,15 +202,22 @@ vercel git connect
 
 Confirm in Vercel Project Settings → Git that the repository matches the current `origin` and that the Production Branch is `main`. Pushes to `main` then produce Production deployments; other branches produce Preview deployments according to the project settings.
 
-## Production upload limit
+## Production upload limits
 
-The server validates a 25 MB maximum and local development accepts files up to that value. Vercel Functions currently limit request bodies to 4.5 MB, so uploads larger than that cannot traverse `/api/upload` in production. Supporting larger production uploads requires an authorized provider-specific direct-upload design with short-lived credentials and a separate security review. Downloads use a streamed server response and remain subject to Vercel runtime limits and quotas.
+Vercel Functions limit request and response payloads, so multipart files at or below `SMALL_UPLOAD_MAX_BYTES` may use `/api/upload`, while every larger file uses the resumable/direct route. Do not increase the small threshold to the platform limit: multipart boundaries and headers add overhead.
+
+Google Drive resumable session URLs expire after one week. Work Capture preassigns a Drive file ID during initialization and signs that metadata into an opaque `uploadId`; `/api/uploads/complete` accepts the upload only after Drive returns matching metadata for that ID inside a managed folder. The resumable URL is an upload-specific bearer capability and must not be logged, copied into diagnostics, or persisted as a permanent credential.
+
+This project does not use Vercel Blob, base64 transport, large in-memory buffers, Vercel filesystem persistence, or `/tmp` staging. Downloads continue through the existing authenticated streaming endpoint and remain subject to Vercel runtime and account limits.
 
 ## Troubleshooting
 
 - **Port 4000 is already in use:** stop the other process. Work Capture does not silently select another port.
 - **Invalid access key:** generate a new hash, store the plaintext key securely, and replace only `APP_ACCESS_KEY_HASH` in the target environment.
 - **Storage not connected:** log in to Work Capture, then use **Connect storage** to complete provider authorization.
+- **Large upload initialization fails:** confirm Drive authorization is connected and the configured maximum/chunk values pass `npm run doctor`.
+- **Direct chunk request is blocked:** inspect the browser Network panel for the provider response and CORS details; never paste the resumable URL into a ticket or diagnostic.
+- **Upload interrupted:** leave the page open so the queue can query Drive's confirmed offset and retry. After a reload, select the original file again.
 - **redirect_uri_mismatch:** compare `GOOGLE_REDIRECT_URI` character-for-character with the Authorized redirect URI in Google Cloud.
 - **Credential store unavailable:** verify `DATABASE_URL`, network access, and Neon project state without sharing the URL.
 - **Stored credential unreadable:** restore the original `TOKEN_ENCRYPTION_KEY` or delete the unusable credential row and authorize storage again.
@@ -181,6 +227,7 @@ The server validates a 25 MB maximum and local development accepts files up to t
 
 - Mutable requests require an exact same-origin `Origin` header, and Astro origin checking remains enabled.
 - Security headers deny framing, sniffing, display capture, camera, and microphone permissions.
-- Uploaded bytes remain in memory only until the provider request finishes and are never written to `public/`.
+- Small uploads are capped below the Vercel payload limit. Large files are sliced into binary chunks and never buffered in full by the browser or a Vercel Function.
+- Uploads are never written to `public/`, `/tmp`, or a persistent Vercel filesystem, and they are never encoded as base64.
 - OAuth state is random, signed, short-lived, HttpOnly, and consumed once.
 - Logs use event descriptions only and never log submitted keys, tokens, headers, cookies, or environment contents.
