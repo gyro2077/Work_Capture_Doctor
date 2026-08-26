@@ -26,7 +26,7 @@ export function clipboardFilename(mimeType: string, date = new Date()): string {
 }
 
 export function normalizeClipboardFile(file: File, date = new Date()): File {
-  if (file.name && file.name !== 'image.png' && file.name !== 'blob') return file;
+  if (file.name && !['image.png', 'clipboard.png', 'blob'].includes(file.name.toLowerCase())) return file;
   return new File([file], clipboardFilename(file.type, date), {
     type: file.type,
     lastModified: date.getTime(),

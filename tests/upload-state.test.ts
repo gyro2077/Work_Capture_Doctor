@@ -30,7 +30,7 @@ describe('unified multiple-file selection', () => {
   });
 
   it('selects only images supplied by paste and gives generic images safe names', () => {
-    const pasted = new File(['pixels'], 'image.png', { type: 'image/png' });
+    const pasted = new File(['pixels'], 'clipboard.png', { type: 'image/png' });
     const textItem = { type: 'text/plain', getAsFile: () => null } as DataTransferItem;
     const imageItem = { type: 'image/png', getAsFile: () => pasted } as DataTransferItem;
     const selected = filesFromPaste({ 0: textItem, 1: imageItem, length: 2 });
